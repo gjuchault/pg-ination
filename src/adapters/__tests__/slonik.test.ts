@@ -11,7 +11,11 @@ import {
 import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { slonikAdapter } from "../slonik.ts";
-import { paginationTestData } from "./helpers.ts";
+import {
+	pgCursor as cursor,
+	goingBackwards,
+	paginationTestData,
+} from "./helpers.ts";
 
 // biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
 const dbUrl = process.env["DB_URL"];
@@ -119,7 +123,7 @@ await describe("slonikAdapter", async () => {
 				},
 			]);
 
-			deepEqual(toSorted(first3), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -154,7 +158,7 @@ await describe("slonikAdapter", async () => {
 				},
 			]);
 
-			deepEqual(toSorted(next3), next3);
+			deepEqual(toSorted(next3, {}), next3);
 		});
 
 		await it("when called getting back to first page", async () => {
@@ -179,7 +183,7 @@ await describe("slonikAdapter", async () => {
 			});
 
 			deepEqual(prev3, first3.toReversed());
-			deepEqual(toSorted(prev3), first3);
+			deepEqual(toSorted(prev3, goingBackwards), first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -217,7 +221,7 @@ await describe("slonikAdapter", async () => {
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(prev3), [
+			deepEqual(toSorted(prev3, goingBackwards), [
 				{
 					id: "00000001-0000-0008-0000-000000000008",
 					cursor: "00000001-0000-0008-0000-000000000008",
@@ -270,7 +274,7 @@ await describe("slonikAdapter", async () => {
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(last3), last3);
+			deepEqual(toSorted(last3, {}), last3);
 		});
 	});
 
@@ -309,24 +313,24 @@ await describe("slonikAdapter", async () => {
 			deepEqual(first3, [
 				{
 					name: "AAAA",
-					cursor: "AAAA,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("AAAA", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(first3, { column: "name", order: "asc" }), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -334,7 +338,9 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { after: "CCCC,00000001-0000-0003-0000-000000000003" },
+					pagination: {
+						after: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -343,24 +349,24 @@ await describe("slonikAdapter", async () => {
 			deepEqual(next3, [
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "EEEE",
-					cursor: "EEEE,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(next3, { column: "name", order: "asc" }), next3);
+			deepEqual(toSorted(next3, {}), next3);
 		});
 
 		await it("when called getting back to first page", async () => {
@@ -378,14 +384,16 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { before: "DDDD,00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						before: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
 			});
 
 			deepEqual(prev3, first3.toReversed());
-			deepEqual(toSorted(prev3, { column: "name", order: "asc" }), first3);
+			deepEqual(toSorted(prev3, goingBackwards), first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -397,7 +405,9 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { before: "EEEE,00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -408,40 +418,40 @@ await describe("slonikAdapter", async () => {
 				[
 					{
 						name: "BBBB",
-						cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+						cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "CCCC",
-						cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+						cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "DDDD",
-						cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+						cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 				].toReversed(),
 			);
-			deepEqual(toSorted(prev3, { column: "name", order: "asc" }), [
+			deepEqual(toSorted(prev3, goingBackwards), [
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -453,7 +463,9 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { after: "FFFF,00000001-0000-0006-0000-000000000006" },
+					pagination: {
+						after: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -462,24 +474,24 @@ await describe("slonikAdapter", async () => {
 			deepEqual(last3, [
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "IIII",
-					cursor: "IIII,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("IIII", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: false,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(last3, { column: "name", order: "asc" }), last3);
+			deepEqual(toSorted(last3, {}), last3);
 		});
 	});
 
@@ -518,24 +530,24 @@ await describe("slonikAdapter", async () => {
 			deepEqual(first3, [
 				{
 					name: "IIII",
-					cursor: "IIII,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("IIII", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(first3, { column: "name", order: "desc" }), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -543,7 +555,9 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { after: "GGGG,00000001-0000-0007-0000-000000000007" },
+					pagination: {
+						after: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -552,24 +566,24 @@ await describe("slonikAdapter", async () => {
 			deepEqual(next3, [
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "EEEE",
-					cursor: "EEEE,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(next3, { column: "name", order: "desc" }), next3);
+			deepEqual(toSorted(next3, {}), next3);
 		});
 
 		await it("when called getting back to first page", async () => {
@@ -587,14 +601,16 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { before: "FFFF,00000001-0000-0006-0000-000000000006" },
+					pagination: {
+						before: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
 			});
 
 			deepEqual(prev3, first3.toReversed());
-			deepEqual(toSorted(prev3, { column: "name", order: "desc" }), first3);
+			deepEqual(toSorted(prev3, goingBackwards), first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -606,7 +622,9 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { before: "EEEE,00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -617,40 +635,40 @@ await describe("slonikAdapter", async () => {
 				[
 					{
 						name: "HHHH",
-						cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+						cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "GGGG",
-						cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+						cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "FFFF",
-						cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+						cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 				].toReversed(),
 			);
-			deepEqual(toSorted(prev3, { column: "name", order: "desc" }), [
+			deepEqual(toSorted(prev3, goingBackwards), [
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -662,7 +680,9 @@ await describe("slonikAdapter", async () => {
 				client: pool,
 				options: {
 					tableName,
-					pagination: { after: "DDDD,00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						after: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -671,24 +691,24 @@ await describe("slonikAdapter", async () => {
 			deepEqual(last3, [
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "AAAA",
-					cursor: "AAAA,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("AAAA", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: false,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(last3, { column: "name", order: "desc" }), last3);
+			deepEqual(toSorted(last3, {}), last3);
 		});
 	});
 });

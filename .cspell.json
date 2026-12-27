@@ -7,6 +7,7 @@
 		"esbuild",
 		"gjuchault",
 		"Millis",
+		"nocase",
 		"octocat",
 		"outdir",
 		"pg-ination",
@@ -15,6 +16,7 @@
 		"ryansonshine",
 		"slonik",
 		"socio",
+		"timestamptz",
 		"tsdoc"
 	],
 	"flagWords": [],

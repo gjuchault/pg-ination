@@ -1,47 +1,23 @@
-import type { PaginateOptions } from "./paginate.ts";
+import { PaginationInputError } from "./errors.ts";
+import { assertPagination, type PaginateOptions } from "./paginate.ts";
 
-export interface SortOptions extends Pick<PaginateOptions, "orderBy"> {}
+export interface SortOptions extends Pick<PaginateOptions, "pagination"> {}
 
-export function toSorted<T extends { cursor: string | number }>(
-	items: readonly T[],
-	orderBy?: SortOptions["orderBy"],
-) {
-	return items.toSorted((a, b) => {
-		let compareResult: number;
+/**
+ * Puts rows back in the requested order. The database already sorted them, only backwards when using a `before`
+ * cursor, so the rows must be given as returned by the query.
+ */
+export function toSorted<T>(items: readonly T[], options: SortOptions): T[] {
+	// what version 2 expected: ignoring it would silently leave pages reversed
+	if ("column" in options) {
+		throw new PaginationInputError(
+			"toSorted() expects the options given to paginate(), not orderBy",
+		);
+	}
 
-		if (orderBy?.column) {
-			const cursorA = String(a.cursor);
-			const cursorB = String(b.cursor);
+	assertPagination(options.pagination);
 
-			const [valueA, idA] = cursorA.split(",");
-			const [valueB, idB] = cursorB.split(",");
-
-			if (valueA === undefined || valueB === undefined) {
-				throw new Error(
-					"Expected items to be an array of objects with a cursor",
-				);
-			}
-
-			const numA = Number(valueA);
-			const numB = Number(valueB);
-
-			if (!Number.isNaN(numA) && !Number.isNaN(numB)) {
-				compareResult = numA - numB;
-			} else {
-				compareResult = valueA.localeCompare(valueB);
-			}
-
-			if (compareResult === 0 && idA && idB) {
-				compareResult = idA.localeCompare(idB);
-			}
-		} else {
-			if (typeof a.cursor === "number" && typeof b.cursor === "number") {
-				compareResult = a.cursor - b.cursor;
-			} else {
-				compareResult = String(a.cursor).localeCompare(String(b.cursor));
-			}
-		}
-
-		return orderBy?.order === "asc" ? compareResult : -compareResult;
-	});
+	return options.pagination?.before === undefined
+		? [...items]
+		: items.toReversed();
 }

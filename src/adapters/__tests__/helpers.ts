@@ -155,3 +155,16 @@ export async function paginationTestDataWithDate<Fragment, Identifier>({
 		on conflict do nothing
 	`;
 }
+
+/** the options `toSorted()` needs for a page fetched with a `before` cursor */
+export const goingBackwards: Pick<PaginateOptions, "pagination"> = {
+	pagination: { before: "any" },
+};
+
+export function pgCursor(value: string | null, id: string): string {
+	return `[${JSON.stringify(value)}, ${JSON.stringify(id)}]`;
+}
+
+export function sqliteCursor(value: string | null, id: string): string {
+	return JSON.stringify([value, id]);
+}

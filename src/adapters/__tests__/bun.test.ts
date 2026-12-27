@@ -3,7 +3,13 @@ import { SQL } from "bun";
 import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { bunAdapter } from "../bun.ts";
-import { paginationTestData, paginationTestNullData } from "./helpers.ts";
+import {
+	pgCursor as cursor,
+	goingBackwards,
+	paginationTestData,
+	paginationTestNullData,
+} from "./helpers.ts";
+import { adapterCases, walk } from "./walk.ts";
 
 // biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
 const dbUrl = process.env["DB_URL"];
@@ -99,7 +105,7 @@ describe("bunAdapter", async () => {
 				},
 			]);
 
-			expect(toSorted(first3)).toEqual(first3);
+			expect(toSorted(first3, {})).toEqual(first3);
 		});
 
 		test("when called getting second page", async () => {
@@ -134,7 +140,7 @@ describe("bunAdapter", async () => {
 				},
 			]);
 
-			expect(toSorted(next3)).toEqual(next3);
+			expect(toSorted(next3, {})).toEqual(next3);
 		});
 
 		test("when called getting back to first page", async () => {
@@ -159,7 +165,7 @@ describe("bunAdapter", async () => {
 			});
 
 			expect(prev3).toEqual(first3.toReversed());
-			expect(toSorted(prev3)).toEqual(first3);
+			expect(toSorted(prev3, goingBackwards)).toEqual(first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -197,7 +203,7 @@ describe("bunAdapter", async () => {
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(prev3)).toEqual([
+			expect(toSorted(prev3, goingBackwards)).toEqual([
 				{
 					id: "00000001-0000-0008-0000-000000000008",
 					cursor: "00000001-0000-0008-0000-000000000008",
@@ -250,7 +256,7 @@ describe("bunAdapter", async () => {
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(last3)).toEqual(last3);
+			expect(toSorted(last3, {})).toEqual(last3);
 		});
 	});
 
@@ -285,33 +291,33 @@ describe("bunAdapter", async () => {
 			expect(first3).toEqual([
 				{
 					name: "AAAA",
-					cursor: "AAAA,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("AAAA", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(first3, { column: "name", order: "asc" })).toEqual(
-				first3,
-			);
+			expect(toSorted(first3, {})).toEqual(first3);
 		});
 
 		test("when called getting second page", async () => {
 			const next3 = await query({
 				options: {
 					tableName,
-					pagination: { after: "CCCC,00000001-0000-0003-0000-000000000003" },
+					pagination: {
+						after: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -321,24 +327,24 @@ describe("bunAdapter", async () => {
 			expect(next3).toEqual([
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "EEEE",
-					cursor: "EEEE,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(next3, { column: "name", order: "asc" })).toEqual(next3);
+			expect(toSorted(next3, {})).toEqual(next3);
 		});
 
 		test("when called getting back to first page", async () => {
@@ -355,7 +361,9 @@ describe("bunAdapter", async () => {
 			const prev3 = await query({
 				options: {
 					tableName,
-					pagination: { before: "DDDD,00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						before: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -363,7 +371,7 @@ describe("bunAdapter", async () => {
 			});
 
 			expect(prev3).toEqual(first3.toReversed());
-			expect(toSorted(prev3, { column: "name", order: "asc" })).toEqual(first3);
+			expect(toSorted(prev3, goingBackwards)).toEqual(first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -374,7 +382,9 @@ describe("bunAdapter", async () => {
 			const prev3 = await query({
 				options: {
 					tableName,
-					pagination: { before: "EEEE,00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -385,40 +395,40 @@ describe("bunAdapter", async () => {
 				[
 					{
 						name: "BBBB",
-						cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+						cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "CCCC",
-						cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+						cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "DDDD",
-						cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+						cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 				].toReversed(),
 			);
-			expect(toSorted(prev3, { column: "name", order: "asc" })).toEqual([
+			expect(toSorted(prev3, goingBackwards)).toEqual([
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -429,7 +439,9 @@ describe("bunAdapter", async () => {
 			const last3 = await query({
 				options: {
 					tableName,
-					pagination: { after: "FFFF,00000001-0000-0006-0000-000000000006" },
+					pagination: {
+						after: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -439,24 +451,24 @@ describe("bunAdapter", async () => {
 			expect(last3).toEqual([
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "IIII",
-					cursor: "IIII,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("IIII", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: false,
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(last3, { column: "name", order: "asc" })).toEqual(last3);
+			expect(toSorted(last3, {})).toEqual(last3);
 		});
 	});
 
@@ -491,33 +503,33 @@ describe("bunAdapter", async () => {
 			expect(first3).toEqual([
 				{
 					name: "IIII",
-					cursor: "IIII,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("IIII", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(first3, { column: "name", order: "desc" })).toEqual(
-				first3,
-			);
+			expect(toSorted(first3, {})).toEqual(first3);
 		});
 
 		test("when called getting second page", async () => {
 			const next3 = await query({
 				options: {
 					tableName,
-					pagination: { after: "GGGG,00000001-0000-0007-0000-000000000007" },
+					pagination: {
+						after: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -527,24 +539,24 @@ describe("bunAdapter", async () => {
 			expect(next3).toEqual([
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "EEEE",
-					cursor: "EEEE,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(next3, { column: "name", order: "desc" })).toEqual(next3);
+			expect(toSorted(next3, {})).toEqual(next3);
 		});
 
 		test("when called getting back to first page", async () => {
@@ -561,7 +573,9 @@ describe("bunAdapter", async () => {
 			const prev3 = await query({
 				options: {
 					tableName,
-					pagination: { before: "FFFF,00000001-0000-0006-0000-000000000006" },
+					pagination: {
+						before: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -569,9 +583,7 @@ describe("bunAdapter", async () => {
 			});
 
 			expect(prev3).toEqual(first3.toReversed());
-			expect(toSorted(prev3, { column: "name", order: "desc" })).toEqual(
-				first3,
-			);
+			expect(toSorted(prev3, goingBackwards)).toEqual(first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -582,7 +594,9 @@ describe("bunAdapter", async () => {
 			const prev3 = await query({
 				options: {
 					tableName,
-					pagination: { before: "EEEE,00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -593,40 +607,40 @@ describe("bunAdapter", async () => {
 				[
 					{
 						name: "HHHH",
-						cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+						cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "GGGG",
-						cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+						cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "FFFF",
-						cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+						cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 				].toReversed(),
 			);
-			expect(toSorted(prev3, { column: "name", order: "desc" })).toEqual([
+			expect(toSorted(prev3, goingBackwards)).toEqual([
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -637,7 +651,9 @@ describe("bunAdapter", async () => {
 			const last3 = await query({
 				options: {
 					tableName,
-					pagination: { after: "DDDD,00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						after: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -647,24 +663,24 @@ describe("bunAdapter", async () => {
 			expect(last3).toEqual([
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "AAAA",
-					cursor: "AAAA,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("AAAA", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: false,
 					hasPreviousPage: true,
 				},
 			]);
-			expect(toSorted(last3, { column: "name", order: "desc" })).toEqual(last3);
+			expect(toSorted(last3, {})).toEqual(last3);
 		});
 	});
 
@@ -699,27 +715,25 @@ describe("bunAdapter", async () => {
 			expect(first3).toEqual([
 				{
 					name: null,
-					cursor: "00000001-0000-0001-0000-000000000001",
+					cursor: cursor(null, "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: null,
-					cursor: "00000001-0000-0002-0000-000000000002",
+					cursor: cursor(null, "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: null,
-					cursor: "00000001-0000-0003-0000-000000000003",
+					cursor: cursor(null, "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
 
-			expect(toSorted(first3, { column: "name", order: "asc" })).toEqual(
-				first3,
-			);
+			expect(toSorted(first3, {})).toEqual(first3);
 		});
 
 		test("when called getting second page", async () => {
@@ -727,34 +741,36 @@ describe("bunAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { after: "00000001-0000-0003-0000-000000000003" },
+					pagination: {
+						after: cursor(null, "00000001-0000-0003-0000-000000000003"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
 			});
 
-			expect(toSorted(next3, { column: "name", order: "asc" })).toEqual([
+			expect(toSorted(next3, {})).toEqual([
 				{
-					cursor: "00000001-0000-0004-0000-000000000004",
+					cursor: cursor(null, "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					name: null,
 				},
 				{
-					cursor: "00000001-0000-0005-0000-000000000005",
+					cursor: cursor(null, "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					name: null,
 				},
 				{
-					cursor: "00000001-0000-0006-0000-000000000006",
+					cursor: cursor(null, "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					name: null,
 				},
 			]);
 
-			expect(toSorted(next3, { column: "name", order: "asc" })).toEqual(next3);
+			expect(toSorted(next3, {})).toEqual(next3);
 		});
 
 		test("when called getting back to first page", async () => {
@@ -768,10 +784,7 @@ describe("bunAdapter", async () => {
 				extraField: "id",
 			});
 
-			const first3Sorted = toSorted(first3, {
-				column: "name",
-				order: "asc",
-			});
+			const first3Sorted = toSorted(first3, {});
 
 			const next3 = await query({
 				sql,
@@ -783,10 +796,7 @@ describe("bunAdapter", async () => {
 				extraField: "id",
 			});
 
-			const next3Sorted = toSorted(next3, {
-				column: "name",
-				order: "asc",
-			});
+			const next3Sorted = toSorted(next3, {});
 
 			const prev3 = await query({
 				sql,
@@ -797,7 +807,7 @@ describe("bunAdapter", async () => {
 				},
 				extraField: "id",
 			});
-			const prev3Sorted = toSorted(prev3, { column: "name", order: "asc" });
+			const prev3Sorted = toSorted(prev3, goingBackwards);
 
 			// In this specific case, we need to sort all the time since we can't sort ascending by name (since name is null)
 			// the fallback is to sort by id in either direction, as long as we're consistent
@@ -813,27 +823,29 @@ describe("bunAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { before: "00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor(null, "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "id",
 			});
 
-			expect(toSorted(prev3, { column: "name", order: "asc" })).toEqual([
+			expect(toSorted(prev3, goingBackwards)).toEqual([
 				{
-					cursor: "00000001-0000-0002-0000-000000000002",
+					cursor: cursor(null, "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					id: "00000001-0000-0002-0000-000000000002",
 				},
 				{
-					cursor: "00000001-0000-0003-0000-000000000003",
+					cursor: cursor(null, "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					id: "00000001-0000-0003-0000-000000000003",
 				},
 				{
-					cursor: "00000001-0000-0004-0000-000000000004",
+					cursor: cursor(null, "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					id: "00000001-0000-0004-0000-000000000004",
@@ -846,27 +858,29 @@ describe("bunAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { after: "00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						after: cursor(null, "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "id",
 			});
 
-			expect(toSorted(last3, { column: "name", order: "asc" })).toEqual([
+			expect(toSorted(last3, {})).toEqual([
 				{
-					cursor: "00000001-0000-0005-0000-000000000005",
+					cursor: cursor(null, "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					id: "00000001-0000-0005-0000-000000000005",
 				},
 				{
-					cursor: "00000001-0000-0006-0000-000000000006",
+					cursor: cursor(null, "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					id: "00000001-0000-0006-0000-000000000006",
 				},
 				{
-					cursor: "00000001-0000-0007-0000-000000000007",
+					cursor: cursor(null, "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 					id: "00000001-0000-0007-0000-000000000007",
@@ -874,4 +888,43 @@ describe("bunAdapter", async () => {
 			]);
 		});
 	});
+});
+
+describe("walking whole tables with bun", () => {
+	// a single connection, for every query to see the same tables
+	const sql = new SQL(dbUrl, { max: 1 });
+
+	afterAll(async () => {
+		await sql.close();
+	});
+
+	for (const [index, testCase] of adapterCases.entries()) {
+		for (const order of ["asc", "desc"] as const) {
+			test(`${testCase.name}, ${order}`, async () => {
+				await walk({
+					dialect: "postgres",
+					// bun caches query plans, which depend on the column types
+					tableName: `walk-bun-${index}`,
+					testCase,
+					order,
+					limit: 2,
+					execute: async (query) => Array.from(await sql.unsafe(query)),
+					fetchPage: async (options, limit) => {
+						const fragments = bunAdapter(options, paginate(options));
+						return await sql`
+							select
+								"id",
+								${fragments.cursor} as "cursor",
+								${fragments.hasNextPage} as "hasNextPage",
+								${fragments.hasPreviousPage} as "hasPreviousPage"
+							from ${sql(options.tableName)}
+							where ${fragments.filter}
+							order by ${fragments.order}
+							limit ${limit}
+						`;
+					},
+				});
+			});
+		}
+	}
 });

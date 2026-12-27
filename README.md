@@ -14,18 +14,23 @@ A utility to have arbitrary ordering with cursor based pagination, as well as ne
 - [slonik](#slonik)
 - [postgres](#postgres)
 - [drizzle](#drizzle)
-- [Subquery pattern](#subquery-pattern)
 - [sqlite](#sqlite)
+- [Subquery pattern](#subquery-pattern)
+- [Nulls](#nulls)
+- [Invalid input](#invalid-input)
+- [Performance](#performance)
+- [Migrating from version 2](#migrating-from-version-2)
 
 **Limitations**:
 
 - You must have a unique, always-increasing `id` field (eg. UUIDv7)
-- You can't use sort by fields that do not come directly from the table (that would be a limitation for the next/previous page). [Example below using a subquery to fix it](#subquery-pattern)
+- `tableName` must be exactly what you paginate: `hasNextPage` and `hasPreviousPage` look at all of its rows. To sort by a field that does not come directly from the table, **or to add your own conditions** (eg. `where "tenant_id" = 1`), [paginate a subquery](#subquery-pattern)
+- With sqlite, numbers below 1e-80 or above 1e+115 can not be used as cursors, as sqlite does not read them back exactly
 
 ## Options
 
 ```ts
-interface PaginateOptions<Sql, SqlIdentifier> {
+interface PaginateOptions {
   /**
    * the table where your data lives
    */
@@ -42,9 +47,15 @@ interface PaginateOptions<Sql, SqlIdentifier> {
         column: string;
         order: "asc" | "desc";
         /**
-         * use this parameter if you sort by a numeric or a timestamp column as it would sort amounts and dates lexicographically otherwise
+         * the kind of values the column holds. Only needed with sqlite, for numbers that do not come straight from
+         * a numeric column (eg. a computed column in a subquery)
          */
         type?: "numeric" | "timestamp" | "text" | undefined;
+        /**
+         * set it to `false` when the column can not be null, so that an index on `(column, id)` can be fully used.
+         * Rows having a null would be skipped. Defaults to `true`
+         */
+        nullable?: boolean | undefined;
       }
     | undefined;
 }
@@ -89,38 +100,31 @@ function adapter(
   result: PaginateResult
 ): AdapterResult;
 
-// ensures sorting given the order by initial options
-function toSorted<T>(data: T[], orderBy?: SortOptions["orderBy"]): T[];
+// puts the rows back in the requested order, given the same options as `paginate`
+function toSorted<T>(rows: T[], options: PaginateOptions): T[];
 ```
 
 ### node-postgres
 
 ```ts
 import { Client } from "pg";
-import { paginate, toSorted } from "pg-ination";
+import { paginate, type PaginateOptions, toSorted } from "pg-ination";
 import { pgAdapter } from "pg-ination/adapters/pg";
 
-const options = {
-  tableName: "foo",
-  orderBy: { column: "name", order: "desc", type: "text" },
+const options: PaginateOptions = {
+  tableName: "users",
+  orderBy: { column: "name", order: "desc" },
 };
-const paginateResult = paginate(options);
-const fragments = pgAdapter(options, paginateResult);
+const fragments = pgAdapter(options, paginate(options));
 
 const client = new Client(process.env["DB_URI"]);
-
-const settings = paginate({
-  tableName: "users",
-  pagination: undefined,
-  orderBy: undefined,
-});
+await client.connect();
 
 // Fragments are escaped already
-
-const unsortedUsers = await client.query(`
+const { rows } = await client.query(`
   select
     "id",
-    ${fragments.cursor},
+    ${fragments.cursor} as "cursor",
     ${fragments.hasNextPage} as "hasNextPage",
     ${fragments.hasPreviousPage} as "hasPreviousPage"
   from "users"
@@ -129,38 +133,36 @@ const unsortedUsers = await client.query(`
   limit 3
 `);
 
-// the applied order by might be different than the provided one to be used with `before` cursor
-// hence you should always call `toSorted()` with the same settings as the `orderBy` of paginate
-const users = toSorted(unsortedUsers, options.orderBy);
+// the query returns rows backwards when using a `before` cursor
+// hence you should always call `toSorted()` with the same options as `paginate()`
+const users = toSorted(rows, options);
 
 // use with { after: nextPageCursor }
-const nextPageCursor = users.at(-1)?.cursor ?? undefined;
+const nextPageCursor = users.at(-1)?.cursor;
 // use with { before: previousPageCursor }
-const previousPageCursor = users.at(0)?.cursor ?? undefined;
+const previousPageCursor = users.at(0)?.cursor;
 ```
 
 ### bun.sh
 
 ```ts
 import { SQL } from "bun";
-import { paginate, toSorted } from "pg-ination";
+import { paginate, type PaginateOptions, toSorted } from "pg-ination";
 import { bunAdapter } from "pg-ination/adapters/bun";
 
-const options = {
-  tableName: "foo",
-  orderBy: { column: "name", order: "desc", type: "text" },
+const options: PaginateOptions = {
+  tableName: "users",
+  orderBy: { column: "name", order: "desc" },
 };
-const paginateResult = paginate(options);
-const fragments = bunAdapter(options, paginateResult);
+const fragments = bunAdapter(options, paginate(options));
 
 const sql = new SQL(process.env["DB_URI"]);
 
 // Fragments are escaped already
-
-const unsortedUsers = await sql`
+const rows = await sql`
   select
     "id",
-    ${fragments.cursor},
+    ${fragments.cursor} as "cursor",
     ${fragments.hasNextPage} as "hasNextPage",
     ${fragments.hasPreviousPage} as "hasPreviousPage"
   from "users"
@@ -169,78 +171,74 @@ const unsortedUsers = await sql`
   limit 3
 `;
 
-// the applied order by might be different than the provided one to be used with `before` cursor
-// hence you should always call `toSorted()` with the same settings as the `orderBy` of paginate
-const users = toSorted(unsortedUsers, options.orderBy);
+// the query returns rows backwards when using a `before` cursor
+// hence you should always call `toSorted()` with the same options as `paginate()`
+const users = toSorted(rows, options);
 
 // use with { after: nextPageCursor }
-const nextPageCursor = users.at(-1)?.cursor ?? undefined;
+const nextPageCursor = users.at(-1)?.cursor;
 // use with { before: previousPageCursor }
-const previousPageCursor = users.at(0)?.cursor ?? undefined;
+const previousPageCursor = users.at(0)?.cursor;
 ```
 
 ### slonik
 
 ```ts
-import { createPool, sql } from "bun";
-import { paginate, toSorted } from "pg-ination";
+import { createPool, sql } from "slonik";
+import { paginate, type PaginateOptions, toSorted } from "pg-ination";
 import { slonikAdapter } from "pg-ination/adapters/slonik";
 
-const options = {
-  tableName: "foo",
-  orderBy: { column: "name", order: "desc", type: "text" },
+const options: PaginateOptions = {
+  tableName: "users",
+  orderBy: { column: "name", order: "desc" },
 };
-const paginateResult = paginate(options);
-const fragments = slonikAdapter(options, paginateResult);
+const fragments = slonikAdapter(options, paginate(options));
 
-const sql = await createPool(process.env["DB_URI"]);
+const pool = await createPool(process.env["DB_URI"]);
 
 // Fragments are escaped already
-
-const unsortedUsers = await sql`
+const rows = await pool.any(sql.unsafe`
   select
     "id",
-    ${fragments.cursor},
+    ${fragments.cursor} as "cursor",
     ${fragments.hasNextPage} as "hasNextPage",
     ${fragments.hasPreviousPage} as "hasPreviousPage"
   from "users"
   where ${fragments.filter}
   order by ${fragments.order}
   limit 3
-`;
+`);
 
-// the applied order by might be different than the provided one to be used with `before` cursor
-// hence you should always call `toSorted()` with the same settings as the `orderBy` of paginate
-const users = toSorted(unsortedUsers, options.orderBy);
+// the query returns rows backwards when using a `before` cursor
+// hence you should always call `toSorted()` with the same options as `paginate()`
+const users = toSorted(rows, options);
 
 // use with { after: nextPageCursor }
-const nextPageCursor = users.at(-1)?.cursor ?? undefined;
+const nextPageCursor = users.at(-1)?.cursor;
 // use with { before: previousPageCursor }
-const previousPageCursor = users.at(0)?.cursor ?? undefined;
+const previousPageCursor = users.at(0)?.cursor;
 ```
 
 ### postgres
 
 ```ts
 import postgres from "postgres";
-import { paginate, toSorted } from "pg-ination";
+import { paginate, type PaginateOptions, toSorted } from "pg-ination";
 import { postgresAdapter } from "pg-ination/adapters/postgres";
 
-const options = {
-  tableName: "foo",
-  orderBy: { column: "name", order: "desc", type: "text" },
+const options: PaginateOptions = {
+  tableName: "users",
+  orderBy: { column: "name", order: "desc" },
 };
-const paginateResult = paginate(options);
-const fragments = postgresAdapter(options, paginateResult);
+const fragments = postgresAdapter(options, paginate(options));
 
 const sql = postgres(process.env["DB_URI"]);
 
 // Fragments are escaped already
-
-const unsortedUsers = await sql`
+const rows = await sql`
   select
     "id",
-    ${fragments.cursor},
+    ${fragments.cursor} as "cursor",
     ${fragments.hasNextPage} as "hasNextPage",
     ${fragments.hasPreviousPage} as "hasPreviousPage"
   from "users"
@@ -249,14 +247,14 @@ const unsortedUsers = await sql`
   limit 3
 `;
 
-// the applied order by might be different than the provided one to be used with `before` cursor
-// hence you should always call `toSorted()` with the same settings as the `orderBy` of paginate
-const users = toSorted(unsortedUsers, options.orderBy);
+// the query returns rows backwards when using a `before` cursor
+// hence you should always call `toSorted()` with the same options as `paginate()`
+const users = toSorted(rows, options);
 
 // use with { after: nextPageCursor }
-const nextPageCursor = users.at(-1)?.cursor ?? undefined;
+const nextPageCursor = users.at(-1)?.cursor;
 // use with { before: previousPageCursor }
-const previousPageCursor = users.at(0)?.cursor ?? undefined;
+const previousPageCursor = users.at(0)?.cursor;
 ```
 
 ### drizzle
@@ -265,69 +263,64 @@ const previousPageCursor = users.at(0)?.cursor ?? undefined;
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { paginate, toSorted } from "pg-ination";
+import { paginate, type PaginateOptions, toSorted } from "pg-ination";
 import { drizzleAdapter } from "pg-ination/adapters/drizzle";
 
-const options = {
-  tableName: "foo",
-  orderBy: { column: "name", order: "desc", type: "text" },
+const options: PaginateOptions = {
+  tableName: "users",
+  orderBy: { column: "name", order: "desc" },
 };
-const paginateResult = paginate(options);
-const fragments = drizzleAdapter(options, paginateResult);
+const fragments = drizzleAdapter(options, paginate(options));
 
 const pool = new Pool({ connectionString: process.env["DB_URI"] });
 const db = drizzle(pool);
 
 // Fragments are escaped already
+const { rows } = await db.execute(sql`
+  select
+    "id",
+    ${fragments.cursor} as "cursor",
+    ${fragments.hasNextPage} as "hasNextPage",
+    ${fragments.hasPreviousPage} as "hasPreviousPage"
+  from "users"
+  where ${fragments.filter}
+  order by ${fragments.order}
+  limit 3
+`);
 
-const unsortedUsers = await db.execute(
-  sql`
-    select
-      "id",
-      ${fragments.cursor} as "cursor",
-      ${fragments.hasNextPage} as "hasNextPage",
-      ${fragments.hasPreviousPage} as "hasPreviousPage"
-    from "users"
-    where ${fragments.filter}
-    order by ${fragments.order}
-    limit 3
-  `
-);
-
-// the applied order by might be different than the provided one to be used with `before` cursor
-// hence you should always call `toSorted()` with the same settings as the `orderBy` of paginate
-const users = toSorted(unsortedUsers.rows, options.orderBy);
+// the query returns rows backwards when using a `before` cursor
+// hence you should always call `toSorted()` with the same options as `paginate()`
+const users = toSorted(rows, options);
 
 // use with { after: nextPageCursor }
-const nextPageCursor = users.at(-1)?.cursor ?? undefined;
+const nextPageCursor = users.at(-1)?.cursor;
 // use with { before: previousPageCursor }
-const previousPageCursor = users.at(0)?.cursor ?? undefined;
+const previousPageCursor = users.at(0)?.cursor;
 ```
 
 ### sqlite
 
 ```ts
-import DatabaseSync from "node:sqlite";
-import { paginate, toSorted } from "pg-ination";
+import { DatabaseSync } from "node:sqlite";
+import { paginate, type PaginateOptions, toSorted } from "pg-ination";
 import { sqliteAdapter } from "pg-ination/adapters/sqlite";
 
-const options = {
-  tableName: "foo",
-  orderBy: { column: "name", order: "desc", type: "text" },
+const options: PaginateOptions = {
+  tableName: "users",
+  orderBy: { column: "name", order: "desc" },
 };
-const paginateResult = paginate(options);
-const fragments = sqliteAdapter(options, paginateResult);
+const fragments = sqliteAdapter(options, paginate(options));
 
-const sql = new DatabaseSync(":memory:");
+const database = new DatabaseSync("database.sqlite");
 
 // Fragments are escaped already
-
-const unsortedUsers = sql
+// sqlite has no booleans: hasNextPage and hasPreviousPage are 0 or 1
+const rows = database
   .prepare(
     `
       select
         "id",
-        ${fragments.cursor},
+        ${fragments.cursor} as "cursor",
         ${fragments.hasNextPage} as "hasNextPage",
         ${fragments.hasPreviousPage} as "hasPreviousPage"
       from "users"
@@ -338,17 +331,19 @@ const unsortedUsers = sql
   )
   .all();
 
-// the applied order by might be different than the provided one to be used with `before` cursor
-// hence you should always call `toSorted()` with the same settings as the `orderBy` of paginate
-const users = toSorted(unsortedUsers, options.orderBy);
+// the query returns rows backwards when using a `before` cursor
+// hence you should always call `toSorted()` with the same options as `paginate()`
+const users = toSorted(rows, options);
 
 // use with { after: nextPageCursor }
-const nextPageCursor = users.at(-1)?.cursor ?? undefined;
+const nextPageCursor = users.at(-1)?.cursor;
 // use with { before: previousPageCursor }
-const previousPageCursor = users.at(0)?.cursor ?? undefined;
+const previousPageCursor = users.at(0)?.cursor;
 ```
 
 ### Subquery pattern
+
+Use it to sort by a computed or joined field, or to add your own conditions. They must go inside of the subquery, otherwise `hasNextPage` and `hasPreviousPage` would take excluded rows into account.
 
 ```ts
 const paginateOptions: PaginateOptions = {
@@ -369,6 +364,7 @@ const result = await query(sql`
     from "table"
     left join "joined_table"
       on "joined_table"."table_id" = "table"."id"
+    where "table"."tenant_id" = 1
   )
   select
     *,
@@ -381,6 +377,28 @@ const result = await query(sql`
   limit 5
 `);
 ```
+
+## Nulls
+
+Nulls are sorted like the database does by default: postgres considers them larger than any other value (last when ascending), sqlite smaller (first when ascending).
+
+## Invalid input
+
+`paginate()` throws a `PaginationInputError` when given a malformed cursor or invalid options, which you can turn into a 400 response. A well-formed cursor may still be rejected by postgres if its values do not fit the type of the columns (eg. `after: "foo"` with a uuid).
+
+Cursors are opaque strings: do not build or parse them. Remember to encode them in URLs.
+
+## Performance
+
+Create an index on `("column", "id")`. If the column can not be null, also pass `nullable: false` in `orderBy`: otherwise the query has to look for nulls too, which prevents postgres from jumping straight to the cursor in some directions.
+
+## Migrating from version 2
+
+- Cursors have a new format when using `orderBy`. The ones from version 2 are rejected with a `PaginationInputError`: start again from the first page
+- `toSorted(rows, orderBy)` becomes `toSorted(rows, options)`, with the options given to `paginate()`. It must be given the rows in the order of the query
+- `PaginateResult` has a new shape, and the `Filter` and `Order` types are gone. This only matters if you wrote your own adapter
+- The cursor is always a string, even with integer ids
+- Invalid options now throw instead of being ignored
 
 ## Why is `toSorted()` needed?
 
@@ -421,7 +439,7 @@ limit 2;
 -- this returns C, D which we can reverse to get D, C
 select name
 from unnest(array['A', 'B', 'C', 'D', 'E', 'F']) as name
-where name < 'B'
+where name > 'B'
 order by name ASC
 limit 2;
 ```

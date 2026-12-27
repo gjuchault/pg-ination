@@ -1,980 +1,110 @@
-import { deepEqual } from "node:assert/strict";
+import { deepEqual, throws } from "node:assert/strict";
 import { describe, test } from "node:test";
-import { paginate } from "../paginate.ts";
+import { PaginationInputError } from "../errors.ts";
+import { type PaginateOptions, paginate } from "../paginate.ts";
+
+const id = { column: "id", type: "text", nullable: false };
+const name = { column: "name", type: "text", nullable: true };
 
 await describe("paginate()", async () => {
-	await describe("given no ordering", async () => {
-		await test("when called getting first page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: undefined,
-					pagination: undefined,
-				}),
-				{
-					cursor: ["data.id"],
-					filter: undefined,
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-						],
-						order: [{ column: "id", order: "desc", type: "text" }],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-						],
-						order: [{ column: "id", order: "desc", type: "text" }],
-					},
-					hasNextPageNullColumn: undefined,
-					hasPreviousPageNullColumn: undefined,
-					order: [{ column: "id", order: "desc", type: "text" }],
-				},
-			);
-		});
-
-		await test("when called getting second page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: undefined,
-					pagination: { after: "00000001-0000-0009-0000-000000000009" },
-				}),
-				{
-					cursor: ["data.id"],
-					filter: {
-						left: ["data.id"],
-						operator: "<",
-						right: ["00000001-0000-0009-0000-000000000009"],
-					},
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-						],
-						order: [{ column: "id", order: "desc", type: "text" }],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-						],
-						order: [{ column: "id", order: "desc", type: "text" }],
-					},
-					hasNextPageNullColumn: undefined,
-					hasPreviousPageNullColumn: undefined,
-					order: [
-						{
-							column: "id",
-							order: "desc",
-							type: "text",
-						},
-					],
-				},
-			);
-		});
-
-		await test("when called getting back to first page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: undefined,
-					pagination: { before: "00000001-0000-0009-0000-000000000009" },
-				}),
-				{
-					cursor: ["data.id"],
-					filter: {
-						left: ["data.id"],
-						operator: ">",
-						right: ["00000001-0000-0009-0000-000000000009"],
-					},
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-						],
-						order: [{ column: "id", order: "asc", type: "text" }],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-						],
-						order: [{ column: "id", order: "asc", type: "text" }],
-					},
-					hasNextPageNullColumn: undefined,
-					hasPreviousPageNullColumn: undefined,
-					order: [{ column: "id", order: "asc", type: "text" }],
-				},
-			);
+	await test("sorts by descending id by default", () => {
+		deepEqual(paginate({ tableName: "data" }), {
+			tableName: "data",
+			keys: [id],
+			filter: undefined,
+			order: "desc",
+			hasNextPage: { operator: "<" },
+			hasPreviousPage: { operator: ">" },
 		});
 	});
 
-	await describe("given arbitrary order, asc", async () => {
-		await test("when called getting first page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: { column: "name", order: "asc", type: "text" },
-					pagination: undefined,
-				}),
-				{
-					cursor: ["data.name", "data.id"],
-					filter: undefined,
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: ">",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasNextPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: "<",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					order: [
-						{
-							column: "data.name",
-							order: "asc",
-							type: "text",
-						},
-						{
-							column: "data.id",
-							order: "asc",
-							type: "text",
-						},
-					],
-				},
-			);
-		});
-
-		await test("when called getting second page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: { column: "name", order: "asc", type: "text" },
-					pagination: { after: "CCCC,00000001-0000-0009-0000-000000000009" },
-				}),
-				{
-					cursor: ["data.name", "data.id"],
-					filter: {
-						left: ["data.name", "data.id"],
-						operator: ">",
-						right: ["CCCC", "00000001-0000-0009-0000-000000000009"],
-					},
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: ">",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: "<",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasNextPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					order: [
-						{
-							column: "data.name",
-							order: "asc",
-							type: "text",
-						},
-						{
-							column: "data.id",
-							order: "asc",
-							type: "text",
-						},
-					],
-				},
-			);
-		});
-
-		await test("when called getting back to first page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: { column: "name", order: "asc", type: "text" },
-					pagination: { before: "CCCC,00000001-0000-0009-0000-000000000009" },
-				}),
-				{
-					cursor: ["data.name", "data.id"],
-					filter: {
-						left: ["data.name", "data.id"],
-						operator: "<",
-						right: ["CCCC", "00000001-0000-0009-0000-000000000009"],
-					},
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: ">",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasNextPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: "<",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					order: [
-						{
-							column: "data.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "data.id",
-							order: "desc",
-							type: "text",
-						},
-					],
-				},
-			);
-		});
-
-		await test("when called with an invalid cursor", () => {
-			const foo = paginate({
-				tableName: "data",
-				orderBy: { column: "name", order: "asc", type: "text" },
-				pagination: { before: "00000001-0000-0009-0000-000000000009" },
-			});
-			deepEqual(foo, {
-				cursor: ["data.name", "data.id"],
-				filter: {
-					left: ["data.name", "data.id"],
-					operator: "<",
-					right: ["", "00000001-0000-0009-0000-000000000009"],
-				},
-				hasNextPage: {
-					filters: [
-						{
-							left: ["subquery.name", "subquery.id"],
-							operator: ">",
-							right: ["data.name", "data.id"],
-						},
-					],
-					order: [
-						{
-							column: "subquery.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "subquery.id",
-							order: "desc",
-							type: "text",
-						},
-					],
-				},
-				hasNextPageNullColumn: {
-					filters: [
-						{
-							left: ["subquery.id"],
-							operator: ">",
-							right: ["data.id"],
-						},
-						{
-							left: ["subquery.name"],
-							operator: "is null",
-						},
-					],
-					order: [
-						{
-							column: "subquery.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "subquery.id",
-							order: "desc",
-							type: "text",
-						},
-					],
-				},
-				hasPreviousPage: {
-					filters: [
-						{
-							left: ["subquery.name", "subquery.id"],
-							operator: "<",
-							right: ["data.name", "data.id"],
-						},
-					],
-					order: [
-						{
-							column: "subquery.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "subquery.id",
-							order: "desc",
-							type: "text",
-						},
-					],
-				},
-				hasPreviousPageNullColumn: {
-					filters: [
-						{
-							left: ["subquery.id"],
-							operator: "<",
-							right: ["data.id"],
-						},
-						{
-							left: ["subquery.name"],
-							operator: "is null",
-						},
-					],
-					order: [
-						{
-							column: "subquery.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "subquery.id",
-							order: "desc",
-							type: "text",
-						},
-					],
-				},
-				order: [
-					{
-						column: "data.name",
-						order: "desc",
-						type: "text",
-					},
-					{
-						column: "data.id",
-						order: "desc",
-						type: "text",
-					},
-				],
-			});
-		});
+	await test("takes the cursor as is without ordering", () => {
+		deepEqual(
+			paginate({ tableName: "data", pagination: { after: '["a", "b"]' } })
+				.filter,
+			{ operator: "<", values: ['["a", "b"]'] },
+		);
 	});
 
-	await describe("given arbitrary order, desc", async () => {
-		await test("when called getting first page", () => {
+	for (const { order, reversed, next, previous } of [
+		{ order: "asc", reversed: "desc", next: ">", previous: "<" },
+		{ order: "desc", reversed: "asc", next: "<", previous: ">" },
+	] as const) {
+		const orderBy = { column: "name", order };
+		const flags = {
+			hasNextPage: { operator: next },
+			hasPreviousPage: { operator: previous },
+		};
+
+		await test(`goes forwards, ${order}`, () => {
 			deepEqual(
 				paginate({
 					tableName: "data",
-					orderBy: { column: "name", order: "desc", type: "text" },
-					pagination: undefined,
+					orderBy,
+					pagination: { after: '["Doe, A", "1"]' },
 				}),
 				{
-					cursor: ["data.name", "data.id"],
-					filter: undefined,
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: "<",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: ">",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasNextPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					order: [
-						{
-							column: "data.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "data.id",
-							order: "desc",
-							type: "text",
-						},
-					],
+					tableName: "data",
+					keys: [name, id],
+					filter: { operator: next, values: ["Doe, A", "1"] },
+					order,
+					...flags,
 				},
 			);
 		});
 
-		await test("when called getting second page", () => {
+		await test(`goes backwards in reverse order, ${order}`, () => {
 			deepEqual(
 				paginate({
 					tableName: "data",
-					orderBy: { column: "name", order: "desc", type: "text" },
-					pagination: { after: "CCCC,00000001-0000-0009-0000-000000000009" },
+					orderBy,
+					pagination: { before: '[null, "1"]' },
 				}),
 				{
-					cursor: ["data.name", "data.id"],
-					filter: {
-						left: ["data.name", "data.id"],
-						operator: "<",
-						right: ["CCCC", "00000001-0000-0009-0000-000000000009"],
-					},
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: "<",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasNextPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: ">",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "desc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "desc",
-								type: "text",
-							},
-						],
-					},
-					order: [
-						{
-							column: "data.name",
-							order: "desc",
-							type: "text",
-						},
-						{
-							column: "data.id",
-							order: "desc",
-							type: "text",
-						},
-					],
+					tableName: "data",
+					keys: [name, id],
+					filter: { operator: previous, values: [null, "1"] },
+					order: reversed,
+					...flags,
 				},
 			);
 		});
+	}
 
-		await test("when called getting back to first page", () => {
-			deepEqual(
-				paginate({
-					tableName: "data",
-					orderBy: { column: "name", order: "desc", type: "text" },
-					pagination: { before: "CCCC,00000001-0000-0009-0000-000000000009" },
-				}),
-				{
-					cursor: ["data.name", "data.id"],
-					filter: {
-						left: ["data.name", "data.id"],
-						operator: ">",
-						right: ["CCCC", "00000001-0000-0009-0000-000000000009"],
-					},
-					hasNextPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: "<",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPage: {
-						filters: [
-							{
-								left: ["subquery.name", "subquery.id"],
-								operator: ">",
-								right: ["data.name", "data.id"],
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasNextPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: "<",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					hasPreviousPageNullColumn: {
-						filters: [
-							{
-								left: ["subquery.id"],
-								operator: ">",
-								right: ["data.id"],
-							},
-							{
-								left: ["subquery.name"],
-								operator: "is null",
-							},
-						],
-						order: [
-							{
-								column: "subquery.name",
-								order: "asc",
-								type: "text",
-							},
-							{
-								column: "subquery.id",
-								order: "asc",
-								type: "text",
-							},
-						],
-					},
-					order: [
-						{
-							column: "data.name",
-							order: "asc",
-							type: "text",
-						},
-						{
-							column: "data.id",
-							order: "asc",
-							type: "text",
-						},
-					],
-				},
+	const orderBy = { column: "name", order: "asc" };
+	const invalidOptions: Record<string, unknown> = {
+		"an empty table name": { tableName: "" },
+		"an unknown order": { orderBy: { column: "name", order: "ASC" } },
+		"an unknown type": { orderBy: { ...orderBy, type: "date" } },
+		"an empty column": { orderBy: { ...orderBy, column: "" } },
+		"both cursors": { pagination: { after: "1", before: "2" } },
+		"no cursor": { pagination: {} },
+		"an empty cursor": { pagination: { after: "" } },
+		"a numeric cursor": { pagination: { after: 1 } },
+		"a cursor with a null byte": { pagination: { after: "\0" } },
+		"a cursor from version 2": { orderBy, pagination: { after: "Doe,1" } },
+		"a cursor missing its id": { orderBy, pagination: { after: '["Doe"]' } },
+		"a cursor with a null id": {
+			orderBy,
+			pagination: { after: '["Doe", null]' },
+		},
+		"a cursor which is not made of text": {
+			orderBy,
+			pagination: { after: "[1, 2]" },
+		},
+		"a cursor which is not an array": { orderBy, pagination: { after: "{}" } },
+	};
+
+	for (const [description, options] of Object.entries(invalidOptions)) {
+		await test(`rejects ${description}`, () => {
+			throws(
+				() =>
+					paginate({
+						tableName: "data",
+						...(options as object),
+					} as PaginateOptions),
+				PaginationInputError,
 			);
 		});
-	});
+	}
 });

@@ -1,21 +1,19 @@
 import postgres from "postgres";
 import type { PaginateOptions, PaginateResult } from "../paginate.ts";
-import { basePgAdapter } from "./base-pg/index.ts";
+import { basePgAdapter } from "./base/postgres.ts";
 import type { AdapterResult } from "./index.ts";
 
+// only builds fragments: it never connects
+const sql = postgres("");
+
 export function postgresAdapter(
-	options: PaginateOptions,
+	_options: PaginateOptions,
 	result: PaginateResult,
 ): AdapterResult<
 	postgres.PendingQuery<(postgres.Row & Iterable<postgres.Row>)[]>
 > {
-	const { cursor, filter, hasNextPage, hasPreviousPage, order } = basePgAdapter(
-		options,
-		result,
-	);
-
-	const sql = postgres("");
-	sql.end();
+	const { cursor, filter, hasNextPage, hasPreviousPage, order } =
+		basePgAdapter(result);
 
 	return {
 		cursor: sql.unsafe(cursor),
