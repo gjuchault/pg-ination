@@ -56,6 +56,7 @@
 		"test": "node ./scripts/test.ts test",
 		"test:watch": "node ./scripts/test.ts test:watch",
 		"test:coverage": "node ./scripts/test.ts test:coverage",
+		"test:package": "node --test ./scripts/package.test.mjs",
 		"spell:check": "cspell \"{README.md,CODE_OF_CONDUCT.md,CONTRIBUTING.md,.github/*.md,src/**/*.ts}\"",
 		"cz": "cz",
 		"semantic-release": "semantic-release"

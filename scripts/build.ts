@@ -87,7 +87,8 @@ async function build(): Promise<void> {
 		format: "esm",
 		nodePaths: [srcPath],
 		sourcemap: true,
-		external: ["bun"],
+		// drivers must be the ones of the consumer: a bundled copy does not recognize its fragments
+		packages: "external",
 		bundle: true,
 		entryPoints: [
 			path.join(srcPath, "index.ts"),

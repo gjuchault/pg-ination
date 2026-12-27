@@ -43,7 +43,8 @@ jobs:
           node-version-file: package.json
           cache: "npm"
       - name: 🛡️ Audit
-        run: npm audit --audit-level=high
+        # development tools are left out: the npm bundled in semantic-release has no fixed version
+        run: npm audit --omit=dev --audit-level=high
 
   spell:
     name: 🈸 Spellcheck
@@ -151,6 +152,8 @@ jobs:
       - run: npm ci
       - name: 🔨 Build
         run: node --run build
+      - name: 📦 Test the built package
+        run: node --run test:package
       - name: 🚀 Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
