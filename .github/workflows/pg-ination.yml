@@ -151,6 +151,8 @@ jobs:
       - run: npm ci
       - name: 🔨 Build
         run: node --run build
+      - name: 📦 Test the built package
+        run: node --run test:package
       - name: 🚀 Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
