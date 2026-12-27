@@ -15,17 +15,20 @@ import packageJson from "../package.json" with { type: "json" };
 const options = {
 	tableName: "users",
 	orderBy: { column: "name", order: "asc" },
-	pagination: { after: "John,1" },
+	pagination: { after: '["John", "1"]' },
 };
 const expectedFilter =
-	/^where \(coalesce\("users"\."name", '1'\), "users"\."id"\) > \(/;
+	/^where \(\("users"\."name", "users"\."id"\) > \('John', '1'\)/;
 
 await describe("the built package", async () => {
-	const { paginate, toSorted } = await import("pg-ination");
+	const { paginate, toSorted, PaginationInputError } = await import(
+		"pg-ination"
+	);
 	const result = paginate(options);
 
 	await it("exposes its entry point", () => {
 		equal(typeof toSorted, "function");
+		ok(new PaginationInputError("") instanceof Error);
 	});
 
 	await it("gives fragments the postgres driver recognizes", async () => {
@@ -59,7 +62,10 @@ await describe("the built package", async () => {
 			const module = await import(`pg-ination/adapters/${adapter}`);
 			const { filter } = module[`${adapter}Adapter`](options, result);
 
-			match(`where ${filter}`, /^where \(coalesce\(.+\) > \(/);
+			match(
+				`where ${filter}`,
+				/^where \(?\("users"\."name", "users"\."id"\) >/,
+			);
 		});
 	}
 
@@ -89,7 +95,9 @@ await describe("the built package", async () => {
 				${adapters.map((name) => `import { ${name}Adapter } from "pg-ination/adapters/${name}";`).join("\n")}
 				type IsAny<T> = 0 extends 1 & T ? true : false;
 				const options: PaginateOptions = { tableName: "users", pagination: { before: "1" } };
-				export const rows: { id: string }[] = toSorted([{ id: "1", cursor: "1" }], options.orderBy);
+				export const rows: { id: string }[] = toSorted([{ id: "1" }], options);
+				// @ts-expect-error either after or before
+				export const both: PaginateOptions = { tableName: "users", pagination: { after: "1", before: "1" } };
 				${adapters
 					.map(
 						(

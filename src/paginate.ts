@@ -1,36 +1,30 @@
-export type Filter =
-	| {
-			left: string[];
-			operator: ">" | "<";
-			right: string[];
-	  }
-	| {
-			left: string[];
-			operator: "is null" | "is not null";
-	  };
+import { decodeCursor } from "./cursor.ts";
+import { PaginationInputError } from "./errors.ts";
 
-export interface Order {
+export type OrderDirection = "asc" | "desc";
+export type ColumnType = "numeric" | "timestamp" | "text";
+
+/**
+ * the user cursor input, can be either after or before
+ */
+export type Pagination =
+	| { after: string; before?: undefined }
+	| { before: string; after?: undefined };
+
+export interface OrderBy {
 	column: string;
-	order: "asc" | "desc";
-	type?: "numeric" | "timestamp" | "text" | undefined;
-}
-export interface PaginateResult {
-	cursor: string[];
-	filter: Filter | undefined;
-	order: Order[];
-	hasNextPage: { filters: Filter[]; order: Order[] };
+	order: OrderDirection;
 	/**
-	 * Specific filter for the case where a specific order is asked, and it might be null
+	 * the kind of values the column holds. Only needed with sqlite, for numbers that do not come straight from
+	 * a numeric column (eg. a computed column in a subquery)
 	 */
-	hasNextPageNullColumn: { filters: Filter[]; order: Order[] } | undefined;
-	hasPreviousPage: { filters: Filter[]; order: Order[] };
+	type?: ColumnType | undefined;
 	/**
-	 * Specific filter for the case where a specific order is asked, and it might be null
+	 * set it to `false` when the column can not be null, so that an index on `(column, id)` can be fully used.
+	 * Rows having a null would be skipped. Defaults to `true`
 	 */
-	hasPreviousPageNullColumn: { filters: Filter[]; order: Order[] } | undefined;
+	nullable?: boolean | undefined;
 }
-
-type PageMode = "next-below" | "next-above";
 
 export interface PaginateOptions {
 	/**
@@ -40,333 +34,144 @@ export interface PaginateOptions {
 	/**
 	 * the user cursor input, can be either after, before or undefined
 	 */
-	pagination?: { after: string } | { before: string } | undefined;
+	pagination?: Pagination | undefined;
 	/**
 	 * the user ordering input, can be either column and order or undefined
 	 */
-	orderBy?:
-		| {
-				column: string;
-				order: "asc" | "desc";
-				type?: "numeric" | "timestamp" | "text" | undefined;
-		  }
-		| undefined;
+	orderBy?: OrderBy | undefined;
+}
+
+/**
+ * A column rows are sorted by
+ */
+export interface SortKey {
+	column: string;
+	type: ColumnType;
+	nullable: boolean;
+}
+
+export type Operator = ">" | "<";
+
+export interface PaginateResult {
+	tableName: string;
+	/**
+	 * the columns rows are sorted by, the last one always being the id
+	 */
+	keys: [id: SortKey] | [column: SortKey, id: SortKey];
+	/**
+	 * compares the keys of each row with the values of the cursor. Values are never identifiers
+	 */
+	filter: { operator: Operator; values: (string | null)[] } | undefined;
+	/**
+	 * the order to apply on every key. It is reversed when going backwards
+	 */
+	order: OrderDirection;
+	/**
+	 * there is a next page if any row compares this way to the current row
+	 */
+	hasNextPage: { operator: Operator };
+	/**
+	 * there is a previous page if any row compares this way to the current row
+	 */
+	hasPreviousPage: { operator: Operator };
 }
 
 /**
  * Create fragments to be used in a SQL query to paginate a table with cursor based pagination.
  * @param payload - The pagination settings.
- * @returns A `PaginateResult` object containing the fragments to be used in a SQL query to paginate a table.
+ * @returns A `PaginateResult` object, to be given to an adapter to get SQL fragments.
  */
 export function paginate({
 	tableName,
 	pagination,
 	orderBy,
 }: PaginateOptions): PaginateResult {
-	const isAfter = pagination !== undefined && "after" in pagination;
-	const isBefore = pagination !== undefined && "before" in pagination;
+	assertNonEmptyString(tableName, "tableName");
+	assertPagination(pagination);
+	assertOrderBy(orderBy);
 
-	const tableId = `${tableName}.id`;
+	const id: SortKey = { column: "id", type: "text", nullable: false };
+	const keys: PaginateResult["keys"] =
+		orderBy === undefined
+			? [id]
+			: [
+					{
+						column: orderBy.column,
+						type: orderBy.type ?? "text",
+						nullable: orderBy.nullable ?? true,
+					},
+					id,
+				];
+
+	const requestedOrder = orderBy?.order ?? "desc";
+	const next: Operator = requestedOrder === "asc" ? ">" : "<";
+	const previous: Operator = requestedOrder === "asc" ? "<" : ">";
 
 	let filter: PaginateResult["filter"];
-	let cursor: PaginateResult["cursor"] = [tableId];
-	let order: PaginateResult["order"] = [
-		{ column: "id", order: "desc", type: "text" },
-	];
-	let pageMode: PageMode = "next-below";
+	let order = requestedOrder;
 
-	if (orderBy?.order === "asc") {
-		({ cursor, filter, order, pageMode } = handleAscendingOrder({
-			tableName,
-			pagination,
-			orderByColumn: orderBy.column,
-			orderByType: orderBy.type ?? "text",
-			tableId,
-		}));
+	if (pagination?.after !== undefined) {
+		filter = {
+			operator: next,
+			values: decodeCursor(pagination.after, keys.length),
+		};
+	} else if (pagination?.before !== undefined) {
+		filter = {
+			operator: previous,
+			values: decodeCursor(pagination.before, keys.length),
+		};
+		order = requestedOrder === "asc" ? "desc" : "asc";
 	}
 
-	if (orderBy?.order === "desc") {
-		({ cursor, filter, order, pageMode } = handleDescendingOrder({
-			tableName,
-			pagination,
-			orderByColumn: orderBy.column,
-			orderByType: orderBy.type ?? "text",
-			tableId,
-		}));
-	}
-
-	if (orderBy === undefined && isAfter) {
-		filter = { left: [tableId], operator: "<", right: [pagination.after] };
-	} else if (orderBy === undefined && isBefore) {
-		order = [{ column: "id", order: "asc", type: "text" }];
-		filter = { left: [tableId], operator: ">", right: [pagination.before] };
-	}
-
-	const {
-		hasPreviousPage,
-		hasNextPage,
-		hasPreviousPageNullColumn,
-		hasNextPageNullColumn,
-	} = getPagesExistence({
+	return {
 		tableName,
-		orderByColumn: orderBy?.column,
-		pageMode,
-		order,
-	});
-
-	return {
-		cursor,
+		keys,
 		filter,
 		order,
-		hasPreviousPage,
-		hasNextPage,
-		hasNextPageNullColumn,
-		hasPreviousPageNullColumn,
+		hasNextPage: { operator: next },
+		hasPreviousPage: { operator: previous },
 	};
 }
 
-function handleDescendingOrder({
-	tableName,
-	pagination,
-	orderByColumn,
-	orderByType = "text",
-	tableId,
-}: {
-	tableName: string;
-	pagination?: { after: string } | { before: string } | undefined;
-	orderByColumn: string;
-	orderByType?: "numeric" | "timestamp" | "text";
-	tableId: string;
-}): Pick<PaginateResult, "cursor" | "filter" | "order"> & {
-	pageMode: PageMode;
-} {
-	const isAfter = pagination !== undefined && "after" in pagination;
-	const isBefore = pagination !== undefined && "before" in pagination;
+function assertNonEmptyString(value: unknown, name: string): void {
+	if (typeof value !== "string" || value === "") {
+		throw new PaginationInputError(`${name} must be a non-empty string`);
+	}
+}
 
-	let filter: PaginateResult["filter"];
-
-	const tableColumn = `${tableName}.${orderByColumn}`;
-	const cursor: PaginateResult["cursor"] = [tableColumn, tableId];
-	let order: PaginateResult["order"] = [
-		{ column: tableColumn, order: "desc", type: orderByType },
-		{ column: tableId, order: "desc", type: "text" },
-	];
-	const pageMode: PageMode = "next-below";
-
-	if (isAfter) {
-		const { id, column } = getCursorComparator(pagination.after);
-		filter = {
-			left: [tableColumn, tableId],
-			operator: "<",
-			right: [column, id],
-		};
-	} else if (isBefore) {
-		order = [
-			{ column: tableColumn, order: "asc", type: orderByType },
-			{ column: tableId, order: "asc", type: "text" },
-		];
-
-		const { id, column } = getCursorComparator(pagination.before);
-		filter = {
-			left: [tableColumn, tableId],
-			operator: ">",
-			right: [column, id],
-		};
+export function assertPagination(pagination: Pagination | undefined): void {
+	if (pagination === undefined) {
+		return;
 	}
 
-	return {
-		cursor,
-		filter,
-		order,
-		pageMode,
-	};
-}
+	const { after, before } = pagination;
 
-function handleAscendingOrder({
-	tableName,
-	pagination,
-	orderByColumn,
-	orderByType,
-	tableId,
-}: {
-	tableName: string;
-	pagination?: { after: string } | { before: string } | undefined;
-	orderByColumn: string;
-	orderByType: "numeric" | "text" | "timestamp";
-	tableId: string;
-}): Pick<PaginateResult, "cursor" | "filter" | "order"> & {
-	pageMode: PageMode;
-} {
-	const isAfter = pagination !== undefined && "after" in pagination;
-	const isBefore = pagination !== undefined && "before" in pagination;
-
-	let filter: PaginateResult["filter"];
-
-	const tableColumn = `${tableName}.${orderByColumn}`;
-	const cursor: PaginateResult["cursor"] = [tableColumn, tableId];
-	let order: PaginateResult["order"] = [
-		{ column: tableColumn, order: "asc", type: orderByType },
-		{ column: tableId, order: "asc", type: "text" },
-	];
-
-	const pageMode: PageMode = "next-above";
-
-	if (isAfter) {
-		const { id, column } = getCursorComparator(pagination.after);
-		filter = {
-			left: [tableColumn, tableId],
-			operator: ">",
-			right: [column, id],
-		};
-	} else if (isBefore) {
-		order = [
-			{ column: tableColumn, order: "desc", type: orderByType },
-			{ column: tableId, order: "desc", type: "text" },
-		];
-		const { id, column } = getCursorComparator(pagination.before);
-		filter = {
-			left: [tableColumn, tableId],
-			operator: "<",
-			right: [column, id],
-		};
+	if ((after === undefined) === (before === undefined)) {
+		throw new PaginationInputError(
+			"pagination must have either an after or a before cursor",
+		);
 	}
 
-	return {
-		cursor,
-		filter,
-		order,
-		pageMode,
-	};
+	assertNonEmptyString(after ?? before, "cursor");
 }
 
-function getCursorComparator(cursor: string): {
-	id: string;
-	column: string;
-} {
-	const firstComma = cursor.indexOf(",");
-
-	if (firstComma === -1) {
-		return { id: cursor, column: "" };
+function assertOrderBy(orderBy: OrderBy | undefined): void {
+	if (orderBy === undefined) {
+		return;
 	}
 
-	const column = cursor.slice(0, firstComma);
-	const id = cursor.slice(firstComma + 1);
-	return { id, column };
-}
+	assertNonEmptyString(orderBy.column, "orderBy.column");
 
-function getPagesExistence({
-	tableName,
-	orderByColumn,
-	pageMode,
-	order,
-}: {
-	tableName: string;
-	orderByColumn?: string | undefined;
-	pageMode: PageMode;
-	order: PaginateResult["order"];
-}): Pick<
-	PaginateResult,
-	| "hasNextPage"
-	| "hasPreviousPage"
-	| "hasNextPageNullColumn"
-	| "hasPreviousPageNullColumn"
-> {
-	const pageId = "subquery.id";
-	const tableId = `${tableName}.id`;
-	const pageColumn = orderByColumn ? `subquery.${orderByColumn}` : undefined;
-	const tableColumn = orderByColumn
-		? `${tableName}.${orderByColumn}`
-		: undefined;
+	if (orderBy.order !== "asc" && orderBy.order !== "desc") {
+		throw new PaginationInputError('orderBy.order must be "asc" or "desc"');
+	}
 
-	const nextOperator = pageMode === "next-below" ? "<" : ">";
-	const previousOperator = pageMode === "next-below" ? ">" : "<";
-
-	const orderOnSubquery = order.map(({ column, order, type }) => ({
-		column: column.replace(tableName, "subquery"),
-		order,
-		type: type ?? "text",
-	}));
-
-	const hasPreviousPage = {
-		filters:
-			pageColumn !== undefined && tableColumn !== undefined
-				? [
-						{
-							left: [pageColumn, pageId],
-							operator: previousOperator,
-							right: [tableColumn, tableId],
-						},
-					]
-				: [
-						{
-							left: [pageId],
-							operator: previousOperator,
-							right: [tableId],
-						},
-					],
-		order: orderOnSubquery,
-	} satisfies { filters: Filter[]; order: Order[] };
-
-	const hasNextPage = {
-		filters:
-			pageColumn !== undefined && tableColumn !== undefined
-				? [
-						{
-							left: [pageColumn, pageId],
-							operator: nextOperator,
-							right: [tableColumn, tableId],
-						},
-					]
-				: [
-						{
-							left: [pageId],
-							operator: nextOperator,
-							right: [tableId],
-						},
-					],
-		order: orderOnSubquery,
-	} satisfies { filters: Filter[]; order: Order[] };
-
-	const hasPreviousPageNullColumn =
-		pageColumn !== undefined && tableColumn !== undefined
-			? ({
-					filters: [
-						{
-							left: [pageId],
-							operator: previousOperator,
-							right: [tableId],
-						},
-						{
-							left: [pageColumn],
-							operator: "is null",
-						},
-					],
-					order: orderOnSubquery,
-				} satisfies { filters: Filter[]; order: Order[] })
-			: undefined;
-
-	const hasNextPageNullColumn =
-		pageColumn !== undefined && tableColumn !== undefined
-			? ({
-					filters: [
-						{
-							left: [pageId],
-							operator: nextOperator,
-							right: [tableId],
-						},
-						{
-							left: [pageColumn],
-							operator: "is null",
-						},
-					],
-					order: orderOnSubquery,
-				} satisfies { filters: Filter[]; order: Order[] })
-			: undefined;
-
-	return {
-		hasNextPage,
-		hasPreviousPage,
-		hasNextPageNullColumn,
-		hasPreviousPageNullColumn,
-	};
+	if (
+		orderBy.type !== undefined &&
+		!["numeric", "timestamp", "text"].includes(orderBy.type)
+	) {
+		throw new PaginationInputError(
+			'orderBy.type must be "numeric", "timestamp" or "text"',
+		);
+	}
 }

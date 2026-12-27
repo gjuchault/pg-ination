@@ -8,32 +8,32 @@
 	"type": "module",
 	"exports": {
 		".": {
-			"import": "./build/index.js",
-			"types": "./build/index.d.ts"
+			"types": "./build/index.d.ts",
+			"import": "./build/index.js"
 		},
 		"./adapters/bun": {
-			"import": "./build/adapters/bun.js",
-			"types": "./build/adapters/bun.d.ts"
+			"types": "./build/adapters/bun.d.ts",
+			"import": "./build/adapters/bun.js"
 		},
 		"./adapters/postgres": {
-			"import": "./build/adapters/postgres.js",
-			"types": "./build/adapters/postgres.d.ts"
+			"types": "./build/adapters/postgres.d.ts",
+			"import": "./build/adapters/postgres.js"
 		},
 		"./adapters/pg": {
-			"import": "./build/adapters/pg.js",
-			"types": "./build/adapters/pg.d.ts"
+			"types": "./build/adapters/pg.d.ts",
+			"import": "./build/adapters/pg.js"
 		},
 		"./adapters/slonik": {
-			"import": "./build/adapters/slonik.js",
-			"types": "./build/adapters/slonik.d.ts"
+			"types": "./build/adapters/slonik.d.ts",
+			"import": "./build/adapters/slonik.js"
 		},
 		"./adapters/sqlite": {
-			"import": "./build/adapters/sqlite.js",
-			"types": "./build/adapters/sqlite.d.ts"
+			"types": "./build/adapters/sqlite.d.ts",
+			"import": "./build/adapters/sqlite.js"
 		},
 		"./adapters/drizzle": {
-			"import": "./build/adapters/drizzle.js",
-			"types": "./build/adapters/drizzle.d.ts"
+			"types": "./build/adapters/drizzle.d.ts",
+			"import": "./build/adapters/drizzle.js"
 		}
 	},
 	"license": "MIT",
@@ -71,6 +71,20 @@
 		"postgres": "^3.4.7",
 		"slonik": ">=40.0.0",
 		"drizzle-orm": ">=0.29.0"
+	},
+	"peerDependenciesMeta": {
+		"pg": {
+			"optional": true
+		},
+		"postgres": {
+			"optional": true
+		},
+		"slonik": {
+			"optional": true
+		},
+		"drizzle-orm": {
+			"optional": true
+		}
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.3.11",

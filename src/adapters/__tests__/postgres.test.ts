@@ -6,6 +6,8 @@ import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { postgresAdapter } from "../postgres.ts";
 import {
+	pgCursor as cursor,
+	goingBackwards,
 	paginationTestData,
 	paginationTestDataWithAmount,
 	paginationTestDataWithDate,
@@ -109,7 +111,7 @@ await describe("postgresAdapter", async () => {
 				},
 			]);
 
-			deepEqual(toSorted(first3), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -144,7 +146,7 @@ await describe("postgresAdapter", async () => {
 				},
 			]);
 
-			deepEqual(toSorted(next3), next3);
+			deepEqual(toSorted(next3, {}), next3);
 		});
 
 		await it("when called getting back to first page", async () => {
@@ -169,7 +171,7 @@ await describe("postgresAdapter", async () => {
 			});
 
 			deepEqual(prev3, first3.toReversed());
-			deepEqual(toSorted(prev3), first3);
+			deepEqual(toSorted(prev3, goingBackwards), first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -207,7 +209,7 @@ await describe("postgresAdapter", async () => {
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(prev3), [
+			deepEqual(toSorted(prev3, goingBackwards), [
 				{
 					id: "00000001-0000-0008-0000-000000000008",
 					cursor: "00000001-0000-0008-0000-000000000008",
@@ -260,7 +262,7 @@ await describe("postgresAdapter", async () => {
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(last3), last3);
+			deepEqual(toSorted(last3, {}), last3);
 		});
 	});
 
@@ -295,24 +297,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					name: "AAAA",
-					cursor: "AAAA,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("AAAA", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(first3, { column: "name", order: "asc" }), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -320,7 +322,9 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { after: "CCCC,00000001-0000-0003-0000-000000000003" },
+					pagination: {
+						after: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -329,24 +333,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(next3, [
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "EEEE",
-					cursor: "EEEE,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(next3, { column: "name", order: "asc" }), next3);
+			deepEqual(toSorted(next3, {}), next3);
 		});
 
 		await it("when called getting back to first page", async () => {
@@ -364,14 +368,16 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { before: "DDDD,00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						before: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
 			});
 
 			deepEqual(prev3, first3.toReversed());
-			deepEqual(toSorted(prev3, { column: "name", order: "asc" }), first3);
+			deepEqual(toSorted(prev3, goingBackwards), first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -383,7 +389,9 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { before: "EEEE,00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -394,40 +402,40 @@ await describe("postgresAdapter", async () => {
 				[
 					{
 						name: "BBBB",
-						cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+						cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "CCCC",
-						cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+						cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "DDDD",
-						cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+						cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 				].toReversed(),
 			);
-			deepEqual(toSorted(prev3, { column: "name", order: "asc" }), [
+			deepEqual(toSorted(prev3, goingBackwards), [
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -439,7 +447,9 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { after: "FFFF,00000001-0000-0006-0000-000000000006" },
+					pagination: {
+						after: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
+					},
 					orderBy: { column: "name", order: "asc" },
 				},
 				extraField: "name",
@@ -448,24 +458,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(last3, [
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "IIII",
-					cursor: "IIII,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("IIII", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: false,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(last3, { column: "name", order: "asc" }), last3);
+			deepEqual(toSorted(last3, {}), last3);
 		});
 	});
 
@@ -500,24 +510,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					name: "IIII",
-					cursor: "IIII,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("IIII", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(first3, { column: "name", order: "desc" }), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -525,7 +535,9 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { after: "GGGG,00000001-0000-0007-0000-000000000007" },
+					pagination: {
+						after: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -534,24 +546,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(next3, [
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "EEEE",
-					cursor: "EEEE,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "DDDD",
-					cursor: "DDDD,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(next3, { column: "name", order: "desc" }), next3);
+			deepEqual(toSorted(next3, {}), next3);
 		});
 
 		await it("when called getting back to first page", async () => {
@@ -569,14 +581,16 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { before: "FFFF,00000001-0000-0006-0000-000000000006" },
+					pagination: {
+						before: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
 			});
 
 			deepEqual(prev3, first3.toReversed());
-			deepEqual(toSorted(prev3, { column: "name", order: "desc" }), first3);
+			deepEqual(toSorted(prev3, goingBackwards), first3);
 		});
 
 		// this test ensures the sorting is not inferring with the pagination
@@ -588,7 +602,9 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { before: "EEEE,00000001-0000-0005-0000-000000000005" },
+					pagination: {
+						before: cursor("EEEE", "00000001-0000-0005-0000-000000000005"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -599,40 +615,40 @@ await describe("postgresAdapter", async () => {
 				[
 					{
 						name: "HHHH",
-						cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+						cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "GGGG",
-						cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+						cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 					{
 						name: "FFFF",
-						cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+						cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 						hasNextPage: true,
 						hasPreviousPage: true,
 					},
 				].toReversed(),
 			);
-			deepEqual(toSorted(prev3, { column: "name", order: "desc" }), [
+			deepEqual(toSorted(prev3, goingBackwards), [
 				{
 					name: "HHHH",
-					cursor: "HHHH,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("HHHH", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "GGGG",
-					cursor: "GGGG,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("GGGG", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "FFFF",
-					cursor: "FFFF,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("FFFF", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -644,7 +660,9 @@ await describe("postgresAdapter", async () => {
 				sql,
 				options: {
 					tableName,
-					pagination: { after: "DDDD,00000001-0000-0004-0000-000000000004" },
+					pagination: {
+						after: cursor("DDDD", "00000001-0000-0004-0000-000000000004"),
+					},
 					orderBy: { column: "name", order: "desc" },
 				},
 				extraField: "name",
@@ -653,24 +671,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(last3, [
 				{
 					name: "CCCC",
-					cursor: "CCCC,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("CCCC", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "BBBB",
-					cursor: "BBBB,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("BBBB", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					name: "AAAA",
-					cursor: "AAAA,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("AAAA", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: false,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(last3, { column: "name", order: "desc" }), last3);
+			deepEqual(toSorted(last3, {}), last3);
 		});
 	});
 
@@ -708,24 +726,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					amount: "50",
-					cursor: "50,00000001-0000-0003-0000-000000000003",
+					cursor: cursor("50", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					amount: "75",
-					cursor: "75,00000001-0000-0007-0000-000000000007",
+					cursor: cursor("75", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					amount: "100",
-					cursor: "100,00000001-0000-0001-0000-000000000001",
+					cursor: cursor("100", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(first3, { column: "amount", order: "asc" }), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -739,10 +757,7 @@ await describe("postgresAdapter", async () => {
 				extraField: "amount",
 			});
 
-			const first3Sorted = toSorted(first3, {
-				column: "amount",
-				order: "asc",
-			});
+			const first3Sorted = toSorted(first3, {});
 
 			const lastCursor = first3Sorted.at(-1)?.cursor ?? "";
 
@@ -759,19 +774,19 @@ await describe("postgresAdapter", async () => {
 			deepEqual(next3, [
 				{
 					amount: "125",
-					cursor: "125,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("125", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					amount: "150",
-					cursor: "150,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("150", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					amount: "200",
-					cursor: "200,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("200", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -813,19 +828,28 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					created_at: new Date("2025-05-09T10:11:00.000Z"),
-					cursor: "2025-05-09 10:11:00+00,00000001-0000-0001-0000-000000000001",
+					cursor: cursor(
+						"2025-05-09 10:11:00+00",
+						"00000001-0000-0001-0000-000000000001",
+					),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:01.000Z"),
-					cursor: "2025-05-09 10:11:01+00,00000001-0000-0002-0000-000000000002",
+					cursor: cursor(
+						"2025-05-09 10:11:01+00",
+						"00000001-0000-0002-0000-000000000002",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:02.000Z"),
-					cursor: "2025-05-09 10:11:02+00,00000001-0000-0003-0000-000000000003",
+					cursor: cursor(
+						"2025-05-09 10:11:02+00",
+						"00000001-0000-0003-0000-000000000003",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -843,10 +867,7 @@ await describe("postgresAdapter", async () => {
 				extraField: "created_at",
 			});
 
-			const first3Sorted = toSorted(first3, {
-				column: "created_at",
-				order: "asc",
-			});
+			const first3Sorted = toSorted(first3, {});
 
 			const next3 = await query({
 				sql,
@@ -861,19 +882,28 @@ await describe("postgresAdapter", async () => {
 			deepEqual(next3, [
 				{
 					created_at: new Date("2025-05-09T10:11:03.000Z"),
-					cursor: "2025-05-09 10:11:03+00,00000001-0000-0004-0000-000000000004",
+					cursor: cursor(
+						"2025-05-09 10:11:03+00",
+						"00000001-0000-0004-0000-000000000004",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:04.000Z"),
-					cursor: "2025-05-09 10:11:04+00,00000001-0000-0005-0000-000000000005",
+					cursor: cursor(
+						"2025-05-09 10:11:04+00",
+						"00000001-0000-0005-0000-000000000005",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:05.000Z"),
-					cursor: "2025-05-09 10:11:05+00,00000001-0000-0006-0000-000000000006",
+					cursor: cursor(
+						"2025-05-09 10:11:05+00",
+						"00000001-0000-0006-0000-000000000006",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -915,24 +945,24 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					amount: "400",
-					cursor: "400,00000001-0000-0008-0000-000000000008",
+					cursor: cursor("400", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					amount: "300",
-					cursor: "300,00000001-0000-0004-0000-000000000004",
+					cursor: cursor("300", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					amount: "250",
-					cursor: "250,00000001-0000-0006-0000-000000000006",
+					cursor: cursor("250", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 			]);
-			deepEqual(toSorted(first3, { column: "amount", order: "desc" }), first3);
+			deepEqual(toSorted(first3, {}), first3);
 		});
 
 		await it("when called getting second page", async () => {
@@ -946,10 +976,7 @@ await describe("postgresAdapter", async () => {
 				extraField: "amount",
 			});
 
-			const first3Sorted = toSorted(first3, {
-				column: "amount",
-				order: "desc",
-			});
+			const first3Sorted = toSorted(first3, {});
 
 			const lastCursor = first3Sorted.at(-1)?.cursor ?? "";
 
@@ -966,19 +993,19 @@ await describe("postgresAdapter", async () => {
 			deepEqual(next3, [
 				{
 					amount: "200",
-					cursor: "200,00000001-0000-0002-0000-000000000002",
+					cursor: cursor("200", "00000001-0000-0002-0000-000000000002"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					amount: "150",
-					cursor: "150,00000001-0000-0005-0000-000000000005",
+					cursor: cursor("150", "00000001-0000-0005-0000-000000000005"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					amount: "125",
-					cursor: "125,00000001-0000-0009-0000-000000000009",
+					cursor: cursor("125", "00000001-0000-0009-0000-000000000009"),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -1020,19 +1047,28 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					created_at: new Date("2025-05-09T10:11:08.000Z"),
-					cursor: "2025-05-09 10:11:08+00,00000001-0000-0009-0000-000000000009",
+					cursor: cursor(
+						"2025-05-09 10:11:08+00",
+						"00000001-0000-0009-0000-000000000009",
+					),
 					hasNextPage: true,
 					hasPreviousPage: false,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:07.000Z"),
-					cursor: "2025-05-09 10:11:07+00,00000001-0000-0008-0000-000000000008",
+					cursor: cursor(
+						"2025-05-09 10:11:07+00",
+						"00000001-0000-0008-0000-000000000008",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:06.000Z"),
-					cursor: "2025-05-09 10:11:06+00,00000001-0000-0007-0000-000000000007",
+					cursor: cursor(
+						"2025-05-09 10:11:06+00",
+						"00000001-0000-0007-0000-000000000007",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
@@ -1050,10 +1086,7 @@ await describe("postgresAdapter", async () => {
 				extraField: "created_at",
 			});
 
-			const first3Sorted = toSorted(first3, {
-				column: "created_at",
-				order: "desc",
-			});
+			const first3Sorted = toSorted(first3, {});
 
 			const next3 = await query({
 				sql,
@@ -1068,19 +1101,28 @@ await describe("postgresAdapter", async () => {
 			deepEqual(next3, [
 				{
 					created_at: new Date("2025-05-09T10:11:05.000Z"),
-					cursor: "2025-05-09 10:11:05+00,00000001-0000-0006-0000-000000000006",
+					cursor: cursor(
+						"2025-05-09 10:11:05+00",
+						"00000001-0000-0006-0000-000000000006",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:04.000Z"),
-					cursor: "2025-05-09 10:11:04+00,00000001-0000-0005-0000-000000000005",
+					cursor: cursor(
+						"2025-05-09 10:11:04+00",
+						"00000001-0000-0005-0000-000000000005",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},
 				{
 					created_at: new Date("2025-05-09T10:11:03.000Z"),
-					cursor: "2025-05-09 10:11:03+00,00000001-0000-0004-0000-000000000004",
+					cursor: cursor(
+						"2025-05-09 10:11:03+00",
+						"00000001-0000-0004-0000-000000000004",
+					),
 					hasNextPage: true,
 					hasPreviousPage: true,
 				},

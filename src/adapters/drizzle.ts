@@ -1,16 +1,14 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { PaginateOptions, PaginateResult } from "../paginate.ts";
-import { basePgAdapter } from "./base-pg/index.ts";
+import { basePgAdapter } from "./base/postgres.ts";
 import type { AdapterResult } from "./index.ts";
 
 export function drizzleAdapter(
-	options: PaginateOptions,
+	_options: PaginateOptions,
 	result: PaginateResult,
 ): AdapterResult<SQL> {
-	const { cursor, filter, hasNextPage, hasPreviousPage, order } = basePgAdapter(
-		options,
-		result,
-	);
+	const { cursor, filter, hasNextPage, hasPreviousPage, order } =
+		basePgAdapter(result);
 
 	return {
 		cursor: sql.raw(cursor),
