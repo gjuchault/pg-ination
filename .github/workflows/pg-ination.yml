@@ -139,7 +139,8 @@ jobs:
           DB_URL: postgresql://pgination:pgination@localhost:5432/test
 
   build:
-    name: 🔨 Build
+    # the rules of the main branch require a check with this name
+    name: 🚀 Build & release
     runs-on: ubuntu-latest
     needs: [dependencies]
     steps:
@@ -155,7 +156,7 @@ jobs:
         run: node --run test:package
 
   release:
-    name: 🚀 Release
+    name: 📤 Publish
     needs: [lint, audit, spell, type, test, test-bun, build]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
