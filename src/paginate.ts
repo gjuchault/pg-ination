@@ -15,8 +15,8 @@ export interface OrderBy {
 	column: string;
 	order: OrderDirection;
 	/**
-	 * the kind of values the column holds. Only needed with sqlite, for numbers that do not come straight from
-	 * a numeric column (eg. a computed column in a subquery)
+	 * the kind of values the column holds
+	 * @deprecated it is not needed anymore, as values are compared with the type of the column
 	 */
 	type?: ColumnType | undefined;
 	/**
@@ -86,7 +86,12 @@ export function paginate({
 	pagination,
 	orderBy,
 }: PaginateOptions): PaginateResult {
-	assertNonEmptyString(tableName, "tableName");
+	assertName(tableName, "tableName");
+
+	if (tableName.split(".").includes("")) {
+		throw new PaginationInputError("tableName must not have empty parts");
+	}
+
 	assertPagination(pagination);
 	assertOrderBy(orderBy);
 
@@ -139,10 +144,26 @@ function assertNonEmptyString(value: unknown, name: string): void {
 	}
 }
 
+function assertName(value: unknown, name: string): void {
+	assertNonEmptyString(value, name);
+
+	if (String(value).includes("\0")) {
+		throw new PaginationInputError(`${name} must not have null bytes`);
+	}
+}
+
+export function assertObject(value: unknown, name: string): void {
+	if (typeof value !== "object" || value === null) {
+		throw new PaginationInputError(`${name} must be an object`);
+	}
+}
+
 export function assertPagination(pagination: Pagination | undefined): void {
 	if (pagination === undefined) {
 		return;
 	}
+
+	assertObject(pagination, "pagination");
 
 	const { after, before } = pagination;
 
@@ -160,7 +181,8 @@ function assertOrderBy(orderBy: OrderBy | undefined): void {
 		return;
 	}
 
-	assertNonEmptyString(orderBy.column, "orderBy.column");
+	assertObject(orderBy, "orderBy");
+	assertName(orderBy.column, "orderBy.column");
 
 	if (orderBy.order !== "asc" && orderBy.order !== "desc") {
 		throw new PaginationInputError('orderBy.order must be "asc" or "desc"');
@@ -173,5 +195,9 @@ function assertOrderBy(orderBy: OrderBy | undefined): void {
 		throw new PaginationInputError(
 			'orderBy.type must be "numeric", "timestamp" or "text"',
 		);
+	}
+
+	if (orderBy.nullable !== undefined && typeof orderBy.nullable !== "boolean") {
+		throw new PaginationInputError("orderBy.nullable must be a boolean");
 	}
 }

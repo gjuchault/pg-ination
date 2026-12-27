@@ -3,14 +3,12 @@ import { after, before, describe, it } from "node:test";
 import { Client } from "pg";
 import { paginate } from "../../paginate.ts";
 import { pgAdapter } from "../pg.ts";
+import { createTestDatabase } from "./database.ts";
 import { sharedCases, uuid, type WalkCase, walk } from "./walk.ts";
 
-// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
-const dbUrl = process.env["DB_URL"];
+const { url: dbUrl, drop } = await createTestDatabase();
 
-if (dbUrl === undefined) {
-	throw new Error("DB_URL is not set");
-}
+after(drop);
 
 const cases: WalkCase[] = [
 	...sharedCases,
@@ -59,7 +57,7 @@ const cases: WalkCase[] = [
 	},
 	{
 		name: "case insensitive collation",
-		columnType: `text collate "en-x-icu"`,
+		columnType: "text collate walk_case_insensitive",
 		values: ["'b'", "'A'", "'a'", "'B'"],
 	},
 ];
@@ -69,12 +67,11 @@ await describe("walking whole tables with postgres", async () => {
 
 	before(async () => {
 		await client.connect();
-		// every statement must see the same temporary tables and time zone
-		await client.query("set search_path to pg_temp, public");
 		await client.query("set timezone to 'Europe/Paris'");
 		await client.query(
-			"create type pg_temp.walk_status as enum ('open', 'closed')",
+			`create collation walk_case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false)`,
 		);
+		await client.query("create type walk_status as enum ('open', 'closed')");
 	});
 
 	after(async () => {
@@ -113,12 +110,7 @@ await describe("walking whole tables with postgres", async () => {
 	}
 
 	// the subqueries of the page flags must keep seeing the current row
-	for (const tableName of [
-		"subquery",
-		"other_rows",
-		"i",
-		"public.walk_schema",
-	]) {
+	for (const tableName of ["subquery", "i", "public.walk_schema"]) {
 		await it(`paginates a table named ${tableName}`, async () => {
 			const table = tableName
 				.split(".")

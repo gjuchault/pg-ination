@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { pgAdapter } from "../pg.ts";
+import { createTestDatabase } from "./database.ts";
 import {
 	pgCursor as cursor,
 	goingBackwards,
@@ -12,12 +13,9 @@ import {
 	paginationTestNullData,
 } from "./helpers.ts";
 
-// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
-const dbUrl = process.env["DB_URL"];
+const { url: dbUrl, drop } = await createTestDatabase();
 
-if (dbUrl === undefined) {
-	throw new Error("DB_URL is not set");
-}
+after(drop);
 
 async function getClient(): Promise<Client> {
 	const sql = new Client({

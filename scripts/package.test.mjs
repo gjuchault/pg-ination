@@ -95,6 +95,8 @@ await describe("the built package", async () => {
 				${adapters.map((name) => `import { ${name}Adapter } from "pg-ination/adapters/${name}";`).join("\n")}
 				type IsAny<T> = 0 extends 1 & T ? true : false;
 				const options: PaginateOptions = { tableName: "users", pagination: { before: "1" } };
+				const withoutPagination = { tableName: "users" };
+				toSorted([], withoutPagination);
 				export const rows: { id: string }[] = toSorted([{ id: "1" }], options);
 				// @ts-expect-error either after or before
 				export const both: PaginateOptions = { tableName: "users", pagination: { after: "1", before: "1" } };

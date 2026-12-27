@@ -8,14 +8,12 @@ import { paginate } from "../../paginate.ts";
 import { drizzleAdapter } from "../drizzle.ts";
 import { postgresAdapter } from "../postgres.ts";
 import { slonikAdapter } from "../slonik.ts";
+import { createTestDatabase } from "./database.ts";
 import { adapterCases, type WalkRow, walk } from "./walk.ts";
 
-// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
-const dbUrl = process.env["DB_URL"];
+const { url: dbUrl, drop } = await createTestDatabase();
 
-if (dbUrl === undefined) {
-	throw new Error("DB_URL is not set");
-}
+after(drop);
 
 const client = new Client({ connectionString: dbUrl });
 await client.connect();

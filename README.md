@@ -17,14 +17,17 @@ A utility to have arbitrary ordering with cursor based pagination, as well as ne
 - [sqlite](#sqlite)
 - [Subquery pattern](#subquery-pattern)
 - [Nulls](#nulls)
+- [Security](#security)
 - [Invalid input](#invalid-input)
 - [Performance](#performance)
+- [Session settings](#session-settings)
 - [Migrating from version 2](#migrating-from-version-2)
 
 **Limitations**:
 
 - You must have a unique, always-increasing `id` field (eg. UUIDv7)
 - `tableName` must be exactly what you paginate: `hasNextPage` and `hasPreviousPage` look at all of its rows. To sort by a field that does not come directly from the table, **or to add your own conditions** (eg. `where "tenant_id" = 1`), [paginate a subquery](#subquery-pattern)
+- The table can not be aliased (eg. `from "users" as "u"`)
 - With sqlite, numbers below 1e-80 or above 1e+115 can not be used as cursors, as sqlite does not read them back exactly
 
 ## Options
@@ -47,8 +50,7 @@ interface PaginateOptions {
         column: string;
         order: "asc" | "desc";
         /**
-         * the kind of values the column holds. Only needed with sqlite, for numbers that do not come straight from
-         * a numeric column (eg. a computed column in a subquery)
+         * @deprecated it is not needed anymore, as values are compared with the type of the column
          */
         type?: "numeric" | "timestamp" | "text" | undefined;
         /**
@@ -343,7 +345,7 @@ const previousPageCursor = users.at(0)?.cursor;
 
 ### Subquery pattern
 
-Use it to sort by a computed or joined field, or to add your own conditions. They must go inside of the subquery, otherwise `hasNextPage` and `hasPreviousPage` would take excluded rows into account.
+Use it to sort by a computed or joined field, or to add your own conditions. `not materialized` is for postgres, [to use indexes](#performance). Conditions must go inside of the subquery, otherwise `hasNextPage` and `hasPreviousPage` would take excluded rows into account.
 
 ```ts
 const paginateOptions: PaginateOptions = {
@@ -355,7 +357,7 @@ const paginateResult = paginate(paginateOptions);
 const adapterResult = xAdapter(paginateOptions, paginateResult);
 
 const result = await query(sql`
-  with "table_sq" as (
+  with "table_sq" as not materialized (
     select
       "table"."id",
       "table"."name",
@@ -382,6 +384,18 @@ const result = await query(sql`
 
 Nulls are sorted like the database does by default: postgres considers them larger than any other value (last when ascending), sqlite smaller (first when ascending).
 
+## Security
+
+Fragments are escaped, but `orderBy.column` decides which column is read, and cursors hold its value in clear. If it comes from the user, only accept columns they are allowed to see:
+
+```ts
+const sortableColumns = ["name", "created_at"];
+
+if (!sortableColumns.includes(column)) {
+  throw new Error("Can not sort by this column");
+}
+```
+
 ## Invalid input
 
 `paginate()` throws a `PaginationInputError` when given a malformed cursor or invalid options, which you can turn into a 400 response. A well-formed cursor may still be rejected by postgres if its values do not fit the type of the columns (eg. `after: "foo"` with a uuid).
@@ -390,7 +404,14 @@ Cursors are opaque strings: do not build or parse them. Remember to encode them 
 
 ## Performance
 
-Create an index on `("column", "id")`. If the column can not be null, also pass `nullable: false` in `orderBy`: otherwise the query has to look for nulls too, which prevents postgres from jumping straight to the cursor in some directions.
+- Create an index on `("column", "id")`. Without it, the whole table has to be sorted for the page, and once more for each of `hasNextPage` and `hasPreviousPage`
+- If the column can not be null, also pass `nullable: false` in `orderBy`: otherwise the query has to look for nulls too, which prevents postgres from jumping straight to the cursor in some directions
+- With postgres, use `with "table_sq" as not materialized (...)` in the [subquery pattern](#subquery-pattern). The subquery is read several times, so postgres would otherwise compute all of its rows first, without using indexes
+- Cursors are part of the text of queries. With the postgres and bun drivers, which prepare every query, disable it to avoid keeping one prepared statement per cursor: `postgres(url, { prepare: false })` or `new SQL(url, { prepare: false })`
+
+## Session settings
+
+With postgres, cursors hold values as text, so all the connections must share the same `DateStyle` and `TimeZone`. `DateStyle` should be `ISO`, and `extra_float_digits` positive when sorting by floats: these are the defaults.
 
 ## Migrating from version 2
 
@@ -399,6 +420,7 @@ Create an index on `("column", "id")`. If the column can not be null, also pass 
 - `PaginateResult` has a new shape, and the `Filter` and `Order` types are gone. This only matters if you wrote your own adapter
 - The cursor is always a string, even with integer ids
 - Invalid options now throw instead of being ignored
+- Drivers are optional peer dependencies: npm does not install them anymore, so make sure yours is in your dependencies
 
 ## Why is `toSorted()` needed?
 

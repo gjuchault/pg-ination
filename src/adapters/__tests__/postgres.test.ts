@@ -5,6 +5,7 @@ import postgres from "postgres";
 import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { postgresAdapter } from "../postgres.ts";
+import { createTestDatabase } from "./database.ts";
 import {
 	pgCursor as cursor,
 	goingBackwards,
@@ -13,15 +14,12 @@ import {
 	paginationTestDataWithDate,
 } from "./helpers.ts";
 
-// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
-const dbUrl = process.env["DB_URL"];
+const { url: dbUrl, drop } = await createTestDatabase();
 
-if (dbUrl === undefined) {
-	throw new Error("DB_URL is not set");
-}
+after(drop);
 
 function getClient(): postgres.Sql {
-	const pool = postgres(dbUrl ?? "", {
+	const pool = postgres(dbUrl, {
 		idle_timeout: 1000,
 	});
 
