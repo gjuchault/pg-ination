@@ -757,19 +757,19 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					amount: 50,
-					cursor: cursor("50", "00000001-0000-0003-0000-000000000003"),
+					cursor: cursor("~i50", "00000001-0000-0003-0000-000000000003"),
 					hasNextPage: 1,
 					hasPreviousPage: 0,
 				},
 				{
 					amount: 75,
-					cursor: cursor("75", "00000001-0000-0007-0000-000000000007"),
+					cursor: cursor("~i75", "00000001-0000-0007-0000-000000000007"),
 					hasNextPage: 1,
 					hasPreviousPage: 1,
 				},
 				{
 					amount: 100,
-					cursor: cursor("100", "00000001-0000-0001-0000-000000000001"),
+					cursor: cursor("~i100", "00000001-0000-0001-0000-000000000001"),
 					hasNextPage: 1,
 					hasPreviousPage: 1,
 				},
@@ -946,19 +946,19 @@ await describe("postgresAdapter", async () => {
 			deepEqual(first3, [
 				{
 					amount: 400,
-					cursor: cursor("400", "00000001-0000-0008-0000-000000000008"),
+					cursor: cursor("~i400", "00000001-0000-0008-0000-000000000008"),
 					hasNextPage: 1,
 					hasPreviousPage: 0,
 				},
 				{
 					amount: 300,
-					cursor: cursor("300", "00000001-0000-0004-0000-000000000004"),
+					cursor: cursor("~i300", "00000001-0000-0004-0000-000000000004"),
 					hasNextPage: 1,
 					hasPreviousPage: 1,
 				},
 				{
 					amount: 250,
-					cursor: cursor("250", "00000001-0000-0006-0000-000000000006"),
+					cursor: cursor("~i250", "00000001-0000-0006-0000-000000000006"),
 					hasNextPage: 1,
 					hasPreviousPage: 1,
 				},

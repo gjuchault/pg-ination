@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { bunAdapter } from "../bun.ts";
+import { createTestDatabase } from "./database.ts";
 import {
 	pgCursor as cursor,
 	goingBackwards,
@@ -11,12 +12,7 @@ import {
 } from "./helpers.ts";
 import { adapterCases, walk } from "./walk.ts";
 
-// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
-const dbUrl = process.env["DB_URL"];
-
-if (dbUrl === undefined) {
-	throw new Error("DB_URL is not set");
-}
+const { url: dbUrl, drop } = await createTestDatabase();
 
 const { afterAll, beforeAll, describe, expect, test } = await import(
 	"bun:test"
@@ -54,6 +50,8 @@ async function query<ExtraField extends string | undefined>({
 
 	return data;
 }
+
+afterAll(drop);
 
 describe("bunAdapter", async () => {
 	describe("given no ordering", () => {

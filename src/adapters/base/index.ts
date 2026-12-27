@@ -1,4 +1,9 @@
-import type { Operator, PaginateResult, SortKey } from "../../paginate.ts";
+import type {
+	Operator,
+	OrderDirection,
+	PaginateResult,
+	SortKey,
+} from "../../paginate.ts";
 import type { AdapterResult } from "../index.ts";
 
 /**
@@ -30,29 +35,20 @@ export function baseAdapter(
 	}: PaginateResult,
 ): AdapterResult<string> {
 	const table = tableName.split(".").map(escapeIdentifier).join(".");
-	const otherTable = escapeIdentifier(getAlias(tableName));
-
-	const columnsOf = (from: string): string[] =>
-		keys.map(({ column }) => `${from}.${escapeIdentifier(column)}`);
-
-	const columns = columnsOf(table);
+	const columns = keys.map(
+		({ column }) => `${table}.${escapeIdentifier(column)}`,
+	);
+	const id = columns.at(-1);
 	const texts = columns.map(dialect.toText);
 	const nullable = keys.length === 2 && keys[0].nullable;
 
-	// each alternative gets its own subquery, as an index can not be used through an `or`
-	const exists = (operator: Operator): string =>
-		anyOf(
-			compareToRow({
-				dialect,
-				operator,
-				left: columnsOf(otherTable),
-				right: columns,
-				nullable,
-			}).map(
-				(condition) =>
-					`exists (select 1 from ${table} as ${otherTable} where ${condition})`,
-			),
-		);
+	const orderBy = (direction: OrderDirection): string =>
+		columns.map((column) => `${column} ${direction}`).join(", ");
+
+	// ids being unique, some row is beyond the current one unless it is the very last in that direction.
+	// Unlike looking for such a row, this does not depend on the current row: it is only computed once
+	const isAnyRowBeyond = (operator: Operator): string =>
+		`(${id} <> (select ${id} from ${table} order by ${orderBy(operator === ">" ? "desc" : "asc")} limit 1))`;
 
 	return {
 		cursor: texts.length === 1 ? texts.join() : dialect.toJsonArray(texts),
@@ -69,33 +65,16 @@ export function baseAdapter(
 							nullable,
 						}),
 					),
-		order: columns.map((column) => `${column} ${order}`).join(", "),
-		hasNextPage: exists(hasNextPage.operator),
-		hasPreviousPage: exists(hasPreviousPage.operator),
+		order: orderBy(order),
+		hasNextPage: isAnyRowBeyond(hasNextPage.operator),
+		hasPreviousPage: isAnyRowBeyond(hasPreviousPage.operator),
 	};
-}
-
-/**
- * The alias must not hide the paginated table, as subqueries refer to its current row
- */
-function getAlias(tableName: string): string {
-	const name = tableName.split(".").at(-1)?.toLowerCase();
-
-	return name === "other_rows" ? "other_rows_" : "other_rows";
 }
 
 function anyOf(conditions: string[]): string {
 	return conditions.length === 1
 		? conditions.join()
 		: `(${conditions.join(" or ")})`;
-}
-
-function compareTuples(
-	left: string[],
-	operator: Operator,
-	right: string[],
-): string {
-	return `(${left.join(", ")}) ${operator} (${right.join(", ")})`;
 }
 
 function areNullsBeyond(dialect: Dialect, operator: Operator): boolean {
@@ -130,7 +109,7 @@ function compareToValues({
 	});
 
 	if (literals.length === columns.length) {
-		const comparison = compareTuples(columns, operator, literals);
+		const comparison = `(${columns.join(", ")}) ${operator} (${literals.join(", ")})`;
 
 		return nullable && areNullsBeyond(dialect, operator)
 			? [comparison, `${column} is null`]
@@ -142,36 +121,4 @@ function compareToValues({
 	return areNullsBeyond(dialect, operator)
 		? [sameNull]
 		: [`${column} is not null`, sameNull];
-}
-
-/**
- * Same as {@link compareToValues}, but to the keys of another row
- */
-function compareToRow({
-	dialect,
-	operator,
-	left,
-	right,
-	nullable,
-}: {
-	dialect: Dialect;
-	operator: Operator;
-	left: string[];
-	right: string[];
-	nullable: boolean;
-}): string[] {
-	const comparison = compareTuples(left, operator, right);
-
-	if (!nullable) {
-		return [comparison];
-	}
-
-	const [beyond, other] = areNullsBeyond(dialect, operator)
-		? [left[0], right[0]]
-		: [right[0], left[0]];
-
-	return [
-		comparison,
-		`${beyond} is null and (${other} is not null or ${left.at(-1)} ${operator} ${right.at(-1)})`,
-	];
 }

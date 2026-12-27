@@ -30,6 +30,12 @@ await describe("toSorted()", async () => {
 		deepEqual(items, copy);
 	});
 
+	await it("accepts options without pagination", () => {
+		const options = { tableName: "users" };
+
+		deepEqual(toSorted(items, options), items);
+	});
+
 	await it("rejects the orderBy version 2 expected", () => {
 		const orderBy = { column: "name", order: "asc" } as unknown as SortOptions;
 

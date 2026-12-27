@@ -74,6 +74,13 @@ await describe("paginate()", async () => {
 	const orderBy = { column: "name", order: "asc" };
 	const invalidOptions: Record<string, unknown> = {
 		"an empty table name": { tableName: "" },
+		"an empty schema": { tableName: "a..b" },
+		"a table name with a null byte": { tableName: "a\0" },
+		"a null orderBy": { orderBy: null },
+		"a null pagination": { pagination: null },
+		"a nullable which is not a boolean": {
+			orderBy: { ...orderBy, nullable: "false" },
+		},
 		"an unknown order": { orderBy: { column: "name", order: "ASC" } },
 		"an unknown type": { orderBy: { ...orderBy, type: "date" } },
 		"an empty column": { orderBy: { ...orderBy, column: "" } },

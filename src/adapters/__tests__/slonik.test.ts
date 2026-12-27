@@ -11,21 +11,19 @@ import {
 import { type PaginateOptions, paginate } from "../../paginate.ts";
 import { toSorted } from "../../sort.ts";
 import { slonikAdapter } from "../slonik.ts";
+import { createTestDatabase } from "./database.ts";
 import {
 	pgCursor as cursor,
 	goingBackwards,
 	paginationTestData,
 } from "./helpers.ts";
 
-// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature
-const dbUrl = process.env["DB_URL"];
+const { url: dbUrl, drop } = await createTestDatabase();
 
-if (dbUrl === undefined) {
-	throw new Error("DB_URL is not set");
-}
+after(drop);
 
 async function getClient(): Promise<DatabasePool> {
-	const pool = await createPool(dbUrl ?? "", {
+	const pool = await createPool(dbUrl, {
 		idleTimeout: 1000,
 		statementTimeout: 1000,
 		connectionTimeout: 1000,

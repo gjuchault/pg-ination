@@ -3,8 +3,7 @@ name: pg-ination
 on: [push]
 
 permissions:
-  id-token: write # Required for OIDC
-  contents: write # Required for github releases
+  contents: read
 
 jobs:
   dependencies:
@@ -139,10 +138,10 @@ jobs:
         env:
           DB_URL: postgresql://pgination:pgination@localhost:5432/test
 
-  build-and-release:
-    name: 🚀 Build & release
-    needs: [lint, audit, spell, type, test, test-bun]
+  build:
+    name: 🔨 Build
     runs-on: ubuntu-latest
+    needs: [dependencies]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -154,6 +153,25 @@ jobs:
         run: node --run build
       - name: 📦 Test the built package
         run: node --run test:package
+
+  release:
+    name: 🚀 Release
+    needs: [lint, audit, spell, type, test, test-bun, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # only this job can publish: the other ones run the code of any branch and dependency update
+    permissions:
+      id-token: write # Required for OIDC
+      contents: write # Required for github releases
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+          cache: "npm"
+      - run: npm ci
+      - name: 🔨 Build
+        run: node --run build
       - name: 🚀 Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
