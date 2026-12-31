@@ -111,7 +111,7 @@
 		"pg": ">=8",
 		"rimraf": "^6.1.7",
 		"semantic-release": "^25.0.2",
-		"slonik": ">=48.19.0",
+		"slonik": ">=49.18.2",
 		"typescript": "^5.9.3"
 	}
 }
